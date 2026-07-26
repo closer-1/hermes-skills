@@ -46,13 +46,4 @@ config/                     # 配置示例（密文已脱敏）
 - Xray 代理（HTTP 127.0.0.1:10809）
 - Google Service Account 密钥
 
-## 📊 监控的 Instagram 账号
 
-| 账号 | 类型 | 监控数 |
-|------|------|--------|
-| hue66328 | 教育内容号 | 49条 |
-| hu975380 | 主力投放号 | 55条 |
-| firenzeluxcraft | 内容号 | 45条 |
-| yikenwan | 产品号(cap) | 100条 |
-
-*注：purecraftcuir、nadaszcelt 已无公开数据（号已死）*
