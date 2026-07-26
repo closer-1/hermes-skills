@@ -1,0 +1,38 @@
+# 用以下字符串作为 cronjob(action='create', prompt=...) 的参数。
+# 替换 {ACCOUNT_LIST} 和 {ACCOUNT_LIMITS} 为实际值。
+
+这是 Instagram Reels 播放量日监控定时任务。每天北京时间 05:00 运行。
+
+加载 skill 'instagram-reel-views-extractor' 了解反爬机制和提取方法。
+
+我有以下账号要监控：
+{ACCOUNT_LIST}
+
+## 执行步骤
+
+### 0. 脚本注入
+1. terminal: cat ~/.hermes/cookies/instagram_bagking668.json
+2. 读取 cookies json，挨个注入到浏览器
+3. browser_navigate("https://www.instagram.com/") 验证登录
+
+### 1. 处理每个账号
+对每个账号重复以下流程：
+1. browser_navigate("https://www.instagram.com/{username}/reels/")
+2. 验证第一个 Reel 非空
+3. 立即捕获首屏数据（滚动前！顺序=展示顺序）
+4. window.scrollTo(0, 3000) → 提取中间区段
+5. window.scrollTo(0, 8000) → 提取最深处
+6. 增强合并：dict 按 ID 去重，首屏顺序优先，同 ID 取 views 更大的值
+7. 截断输出前 N 条
+8. 获取粉丝数
+
+### 2. 保存和输出
+- 保存到 /root/.hermes/data/history/instagram_{today_str}.json
+- 对比昨天数据
+- 输出报告：每个账号独立表格（| # | Reel ID | 播放量 |）
+
+## 重要规则
+- 使用精确选择器 `a[href*="/reel/"]`
+- 先首屏再滚动，首屏顺序=展示顺序
+- 合并时按 ID 去重，同 ID 取 views 更大的值
+- 最终输出前再去重检查一次

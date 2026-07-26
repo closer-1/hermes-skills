@@ -1,0 +1,196 @@
+---
+name: Instagram Reel Transcription Workflow
+description: Complete workflow for downloading Instagram Reels, transcribing speech to text, and translating for content repurposing
+tags: [instagram, transcription, translation, content-creation]
+difficulty: intermediate
+---
+
+# Instagram Reel Transcription Workflow
+
+## When to Use
+- User provides an Instagram Reel link and wants the spoken content transcribed
+- Need to extract English speech from Instagram videos for translation or repurposing
+- Creating scripts based on existing Instagram content
+- User specifically wants "原文" (original text) and Chinese translation for direct filming
+
+## Prerequisites
+- Instagram Reel link (public or accessible)
+- Basic understanding of command-line tools
+
+## Known Environment Constraints (Alibaba Cloud Linux 3)
+This workflow was tested on Alibaba Cloud Linux 3 with:
+- **Python 3.6.8** (many modern Whisper packages require Python 3.8+)
+- **gcc 10.2.1** but **NO g++/c++ compiler** (cannot compile whisper.cpp)
+- **dnf/yum mirror timeouts** on Alibaba Cloud (cannot install gcc-c++, cmake, ffmpeg via package manager)
+- **Node.js v22.22.2** available as fallback
+- **No OpenAI API key** configured (cannot use Whisper API directly)
+
+## Fallback Strategy When Tools Are Missing
+
+### If ffmpeg is missing:
+```bash
+# Download static ffmpeg binary (no compilation needed)
+curl -sL "https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz" -o /tmp/ffmpeg.tar.xz
+tar xf /tmp/ffmpeg.tar.xz -C /tmp
+FFMPEG=/tmp/ffmpeg-*-static/ffmpeg
+```
+
+### If no speech-to-text library is available (Python 3.6):
+Use Python's `speech_recognition` library with Google's free speech-to-text API:
+```bash
+pip3 install SpeechRecognition
+```
+This works with Python 3.6 and requires no API key. However:
+- Rate-limited to ~3-4 requests per minute per IP
+- Each request limited to ~15-20 seconds of audio
+- Returns empty/unknown value when rate-limited or for heavily accented speech
+
+### If rate-limited, increase audio volume and retry:
+```bash
+$FFMPEG -y -i chunk.wav -filter:a "volume=3.0" -ar 16000 -ac 1 chunk_loud.wav
+```
+
+### Audio slicing strategy:
+```bash
+# Slice into 15-second WAV segments (Google API limit ~15-20s)
+$FFMPEG -i audio.mp3 -f segment -segment_time 15 -acodec pcm_s16le -ar 16000 -ac 1 chunks/chunk_%03d.wav
+```
+
+## Workflow Steps
+
+### 1. Video Download Methods
+
+#### Method A: Online Tools (Easiest)
+```bash
+# Use online Instagram downloaders:
+# 1. https://snapinsta.app/
+# 2. https://instasave.xyz/
+# 3. https://igram.io/
+```
+Steps:
+1. Visit any of the above websites
+2. Paste Instagram Reel URL
+3. Download video file (usually MP4 format)
+
+#### Method B: Browser Extensions
+1. Install "Video DownloadHelper" or "Instagram Video Downloader" browser extension
+2. Navigate to Instagram Reel
+3. Use extension to download video
+
+#### Method C: Command Line (if available)
+```bash
+# Install yt-dlp first
+pip install yt-dlp
+
+# Download Instagram video
+yt-dlp "https://www.instagram.com/reel/VIDEO_ID/"
+```
+
+### 2. Audio Extraction
+
+```bash
+# Extract audio from video using ffmpeg
+ffmpeg -i downloaded_video.mp4 -q:a 0 -map a audio.wav
+
+# If ffmpeg not available, use alternative:
+ffmpeg -i downloaded_video.mp4 -vn -acodec pcm_s16le -ar 44100 -ac 2 audio.wav
+```
+
+### 3. Speech-to-Text Transcription
+
+#### Option 1: Using Whisper (OpenAI)
+```bash
+# Install whisper
+pip install openai-whisper
+
+# Transcribe audio
+whisper audio.wav --language en --output_format txt --model base
+```
+
+#### Option 2: Using Online Services
+- https://speech-to-text-demo.ng.bluemix.net/
+- https://otter.ai/
+- https://sonix.ai/
+
+#### Option 3: Manual Transcription
+1. Use phone screen recording to capture audio
+2. Use phone's built-in live caption feature
+3. Manual typing while listening
+
+### 4. Translation to Chinese
+
+#### Recommended Tools:
+1. **DeepL**: https://www.deepl.com/translator (highest quality)
+2. **Google Translate**: https://translate.google.com/
+3. **Youdao**: https://fanyi.youdao.com/
+
+### 5. Script Generation for Filming
+
+Based on transcribed content, create a filming script with:
+1. **Opening**: Hook and introduction
+2. **Main Content**: Key points from original video
+3. **Visual Elements**: Shot suggestions and visual aids
+4. **Closing**: Call-to-action and summary
+
+## Technical Limitations Note
+Important: In Hermes Agent environment, direct Instagram video downloading is often blocked due to:
+1. Instagram's anti-scraping measures requiring login
+2. Network restrictions in sandboxed environments
+3. Lack of browser automation capabilities
+
+When these limitations are encountered, provide the user with:
+1. Clear explanation of technical constraints
+2. Step-by-step instructions for manual execution
+3. Alternative approaches (screen recording, manual transcription)
+4. Based on available metadata, create best-effort script
+
+### Issue 2: Video Not Downloadable
+- Instagram may block downloads
+- Solution: Use screen recording as fallback
+
+### Issue 5: Instagram Cookie Expiration
+- Browser session cookies expire after **~30-60 minutes** of inactivity (2025+ tightening shortened from 1-2h)
+- Meta's multi-modal AI detection (2025+) flags rapid re-injection of stale cookies
+- Solution: Re-inject fresh cookies from user's browser DevTools (Application > Cookies > instagram.com)
+- Required cookies: `sessionid`, `ds_user_id`, `csrftoken`, `ig_did`
+
+### Issue 6: Python 3.6 Incompatibility with Speech Libraries
+- `openai-whisper`, `faster-whisper`, `vosk`, `pocketsphinx` all require Python 3.8+
+- Solution: Use `SpeechRecognition` (supports Python 3.6) with Google free API
+- For Node.js alternative: `whisper-node` requires whisper.cpp compilation (needs g++)
+- If all local options fail: use HuggingFace inference API or upload to online transcription service
+
+### Issue 3: Poor Audio Quality
+- Background noise affects transcription
+- Solution: Use noise reduction tools or manual correction
+
+### Issue 4: Technical Limitations in Agent Environment
+- Agent may not have network access or required tools
+- Solution: Provide step-by-step instructions for user to execute locally
+
+## Quality Checklist
+- [ ] Verify transcription accuracy against original audio
+- [ ] Check translation for cultural appropriateness
+- [ ] Ensure script maintains original video's intent
+- [ ] Add value through adaptation, not just translation
+- [ ] Include visual/shot suggestions for filming
+
+## Environment-Specific Pitfalls (Alibaba Cloud Linux 3)
+1. **dnf/yum mirrors timeout frequently** — Use static binaries (curl prebuilt ffmpeg, cmake from GitHub releases)
+2. **No g++ compiler** — Cannot compile C++ projects. Avoid tools that need compilation (whisper.cpp, whisper-node)
+3. **Python 3.6** — Cannot install packages that dropped 3.6 support. Check package requirements before attempting
+4. **Google Speech API rate limits** — ~3 requests/minute. Add `time.sleep(5-8)` between calls. If rate-limited, wait 30-60s. Volume boosting (`volume=3.0`) helps with some failed segments
+5. **Longer audio chunks fail** — Google API works best with 10-20 second audio. Split longer audio before sending
+6. **HuggingFace free inference API changed endpoints** — Use `api-inference.huggingface.co/models/<model-id>` format, requires API token for larger models
+
+## Output Format
+Provide user with:
+1. **Original English Transcription** (verbatim)
+2. **Chinese Translation** (accurate and natural)
+3. **Filming Script** (structured for direct use)
+4. **Production Notes** (shooting tips and adaptations)
+
+## Related Skills
+- `instagram-reel-extraction` (metadata only)
+- `youtube-content` (similar workflow for YouTube)
+- `songwriting-and-ai-music` (audio content creation)

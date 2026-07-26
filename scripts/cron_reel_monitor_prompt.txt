@@ -1,0 +1,40 @@
+# 以下是在创建/更新 cron 任务时，prompt 参数的推荐内容。
+# 每次使用时可能需要调整输出条数。
+# ===========================================================
+
+这是 Instagram Reels 播放量日监控定时任务。每天北京时间 05:00 运行。
+
+加载 skill 'instagram-reel-views-extractor' 了解反爬机制和提取方法。
+
+我只有一个账号要监控：
+1. **leatherboss11** — 输出前22条
+
+## 执行步骤
+
+### 0. 脚本注入
+1. terminal: cat ~/.hermes/cookies/instagram_bagking668.json
+2. 读取 cookies json，然后挨个注入：
+   - browser_navigate("https://www.instagram.com/") 建立会话
+   - 用 browser_console 注入全部11个cookies（注意 rur 值的转义）
+3. browser_navigate("https://www.instagram.com/") 验证登录（snapshot应有Stories/Feed）
+
+### 1. 处理 leatherboss11（输出前22条）
+4. browser_navigate("https://www.instagram.com/leatherboss11/reels/")
+5. ⚠️ 验证第一个Reel非空：browser_console(expression='document.querySelector(\'a[href*="/reel/"]\')?.href')
+6. ⚠️ 立即捕获首屏（滚动前！顺序=展示顺序）：
+   browser_console(expression='JSON.stringify(Array.from(document.querySelectorAll(\'a[href*="/reel/"]\')).map(a=>({id:a.href.match(/\\/reel\\/([^\\/]+)/)?.[1],views:a.textContent.trim()})))')
+7. 滚动加载：window.scrollTo(0, 3000) → 提取中间；window.scrollTo(0, 8000) → 提取深处
+8. 增强合并：按ID去重，首屏顺序优先，同ID取views更大的值（parse_views取textContent最后的数字）
+9. 截断前22条输出
+10. 获取粉丝数：browser_console(expression='document.querySelector(\'meta[property="og:description"]\')?.content')
+
+### 2. 保存和输出
+11. 保存到 /root/.hermes/data/history/instagram_{today_str}.json
+12. 检查昨天数据做对比
+13. 输出报告：表格形式（| # | Reel ID | 播放量 |）
+
+重要规则：
+- 使用精确选择器 `a[href*="/reel/"]`，不要用 querySelectorAll('a').filter(...)
+- 先捕获首屏再滚动，首屏顺序=页面展示顺序
+- 合并时按ID去重，同ID取views更大的值
+- 最终输出前再检查一遍去重

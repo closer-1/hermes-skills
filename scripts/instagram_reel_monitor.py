@@ -1,0 +1,391 @@
+#!/root/.hermes/hermes-agent/venv/bin/python3
+"""
+Instagram Reels 全自动监控 + 写入Google Sheets + 涨幅标记
+每天5点由cron触发，输出报告到Telegram
+
+v2.1 - Fixed: URL encoding for sheet ranges, grid expansion for columns > Z
+"""
+import requests, json, os, time, sys
+from datetime import datetime, timedelta
+
+import urllib.parse
+
+# ========== 配置 ==========
+COOKIES_FILE = "/root/.hermes/cookies/instagram_cookies.json"
+PROXY = "http://127.0.0.1:10809"
+SPREADSHEET_ID = "1tl8y7GJemuH8nnzyKi5qZ_TjCOw0EY57FSszbV_RNsw"
+GCP_SA_FILE = "/root/.hermes/gcp-service-account.json"
+HISTORY_DIR = "/root/.hermes/data"
+
+CONFIG = {
+    "hue66328": 49,
+    "hu975380": 55,
+    "purecraftcuir": 50,
+    "nadaszcelt": 68,
+    "firenzeluxcraft": 45,
+    "yikenwan": 100,
+}
+
+MOBILE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
+    "Accept": "*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "X-IG-App-ID": "936619743392459",
+    "X-Requested-With": "XMLHttpRequest",
+    "Referer": "https://www.instagram.com/",
+    "Origin": "https://www.instagram.com",
+}
+
+os.environ["http_proxy"] = PROXY
+os.environ["https_proxy"] = PROXY
+
+
+def log(msg):
+    now = datetime.now().strftime("%H:%M:%S")
+    print(f"[{now}] {msg}")
+    sys.stdout.flush()
+
+
+# ========== Helper for Sheets API ==========
+def url_enc_range(sheet_name, range_str):
+    """Return URL-encoded A1 notation range with single-quoted sheet name."""
+    return urllib.parse.quote(f"'{sheet_name}'!{range_str}", safe='')
+
+def sheets_get(spreadsheet_id, sheet_name, range_str, headers):
+    rng = url_enc_range(sheet_name, range_str)
+    return requests.get(
+        f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}/values/{rng}",
+        headers=headers, timeout=15)
+
+def sheets_put(spreadsheet_id, sheet_name, range_str, values, headers):
+    rng = url_enc_range(sheet_name, range_str)
+    body = {"range": f"'{sheet_name}'!{range_str}", "majorDimension": "ROWS", "values": values}
+    return requests.put(
+        f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}/values/{rng}",
+        headers=headers, json=body, params={"valueInputOption": "USER_ENTERED"}, timeout=60)
+
+def expand_grid(spreadsheet_id, sid, needed_cols, headers):
+    """Expand sheet grid to accommodate needed columns."""
+    requests.post(
+        f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}:batchUpdate",
+        headers=headers, json={"requests": [{
+            "updateSheetProperties": {
+                "properties": {"sheetId": sid, "gridProperties": {"columnCount": needed_cols}},
+                "fields": "gridProperties.columnCount"
+            }
+        }]}, timeout=15)
+
+
+# ========== 第一步：跑监控 ==========
+log("📡 暖IG session...")
+with open(COOKIES_FILE) as f:
+    cookies_data = json.load(f)
+
+session = requests.Session()
+for k, v in cookies_data.items():
+    session.cookies.set(k, v, domain=".instagram.com", path="/")
+session.headers.update(MOBILE_HEADERS)
+
+resp = session.get("https://www.instagram.com/", proxies={"http": PROXY, "https": PROXY}, timeout=30)
+csrf = session.cookies.get("csrftoken", domain=".instagram.com")
+if csrf:
+    session.headers.update({"X-CSRFToken": csrf})
+log(f"Session: status={resp.status_code}, csrf={'✅' if csrf else '❌'}")
+
+
+def fetch_reels(username, max_count=999, page_timeout=120):
+    all_reels, max_id = [], None
+    start_time = time.time()
+    first_page = True
+    while len(all_reels) < max_count:
+        if time.time() - start_time > page_timeout:
+            log(f"  ⏰ 单账号超过{page_timeout}s，停止获取")
+            break
+        needed = max_count - len(all_reels)
+        params = {"count": min(12, needed)}
+        if max_id:
+            params["max_id"] = max_id
+        try:
+            r = session.get(
+                f"https://www.instagram.com/api/v1/feed/user/{username}/username/",
+                params=params, proxies={"http": PROXY, "https": PROXY}, timeout=45,
+            )
+        except:
+            break
+        if r.status_code != 200:
+            log(f"  ⚠️ API返回HTTP {r.status_code}")
+            break
+        content_type = r.headers.get("Content-Type", "")
+        if "application/json" not in content_type and "text/javascript" not in content_type:
+            log(f"  ⚠️ API返回非JSON (Content-Type: {content_type}), size={len(r.content)}, 可能是cookie过期")
+            break
+        data = r.json()
+        items = data.get("items", [])
+        if not items:
+            if first_page:
+                log(f"  ⚠️ 账号无公开数据（可能已删除/私密/不存在）")
+            break
+        first_page = False
+        for reel in items:
+            if reel.get("media_type") == 2:
+                all_reels.append({
+                    "id": reel.get("code", ""),
+                    "views": reel.get("play_count", 0),
+                    "like_count": reel.get("like_count", 0),
+                    "comment_count": reel.get("comment_count", 0),
+                    "taken_at": reel.get("taken_at", 0),
+                })
+        if not data.get("more_available"):
+            break
+        max_id = data.get("next_max_id")
+        time.sleep(0.2)
+    all_reels.sort(key=lambda r: r.get("taken_at", 0), reverse=True)
+    return all_reels[:max_count]
+
+
+all_data = {}
+today = datetime.now().strftime("%Y-%m-%d")
+log(f"📊 监控 {today}")
+
+for username, limit in CONFIG.items():
+    fetch_cnt = limit if limit else 999
+    reels = fetch_reels(username, fetch_cnt)
+    if not reels:
+        log(f"  {username}: ❌ 无数据")
+        continue
+    if limit:
+        truncated = reels[:limit]
+    else:
+        truncated = reels
+    all_data[username] = {"reels": truncated, "total": len(truncated), "date": today}
+    tv = sum(r["views"] for r in truncated)
+    tl = sum(r.get("like_count", 0) for r in truncated)
+    log(f"  {username}: {len(truncated)}条 ▶{tv:,} ♥{tl}")
+
+# 保存
+os.makedirs(HISTORY_DIR, exist_ok=True)
+outfile = os.path.join(HISTORY_DIR, f"instagram_{today}.json")
+with open(outfile, "w") as f:
+    json.dump(all_data, f, indent=2)
+log(f"✅ 数据保存: {outfile}")
+
+
+# ========== 第二步：写入Google Sheets ==========
+log("\n📤 写入Google Sheets...")
+from google.oauth2.service_account import Credentials
+import google.auth.transport.requests as google_requests
+
+gcp_creds = Credentials.from_service_account_file(
+    GCP_SA_FILE,
+    scopes=["https://www.googleapis.com/auth/spreadsheets", "https://www.googleapis.com/auth/drive"],
+)
+gcp_creds.refresh(google_requests.Request())
+auth_headers = {"Authorization": f"Bearer {gcp_creds.token}", "Content-Type": "application/json"}
+
+resp = requests.get(
+    f"https://sheets.googleapis.com/v4/spreadsheets/{SPREADSHEET_ID}?fields=sheets.properties",
+    headers=auth_headers, timeout=15,
+)
+sheet_id_map = {s["properties"]["title"]: s["properties"]["sheetId"] for s in resp.json()["sheets"]}
+
+accounts = list(CONFIG.keys())
+
+for acc in accounts:
+    sid = sheet_id_map.get(acc)
+    if sid is None:
+        log(f"  {acc}: 无Sheet，跳过")
+        continue
+    
+    # 读取当前表格
+    r = sheets_get(SPREADSHEET_ID, acc, "A1:AZ", auth_headers)
+    vals = r.json().get("values", [])
+    header = vals[0] if vals else []
+    
+    play_col = next((i for i, h in enumerate(header) if today in h and "播放" in h), None)
+    like_col = next((i for i, h in enumerate(header) if today in h and "点赞" in h), None)
+    
+    reel_data = all_data.get(acc, {}).get("reels", [])
+    new_map = {r["id"]: (r["views"], r.get("like_count", 0)) for r in reel_data}
+    
+    if play_col is not None:
+        # 已有今天列 → 覆盖更新
+        updates = []
+        existing_ids = set()
+        for row_idx in range(1, len(vals)):
+            row = vals[row_idx]
+            rid = row[0].strip() if row and row[0] else ""
+            existing_ids.add(rid)
+            if rid in new_map:
+                v, lk = new_map[rid]
+                old_v = int(float(row[play_col])) if play_col < len(row) and row[play_col] else -1
+                old_l = int(float(row[like_col])) if like_col < len(row) and row[like_col] else -1
+                if old_v != v or old_l != lk:
+                    p_letter = chr(65 + play_col) if play_col < 26 else "A" + chr(65 + play_col - 26)
+                    l_letter = chr(65 + like_col) if like_col < 26 else "A" + chr(65 + like_col - 26)
+                    updates.append({"range": f"'{acc}'!{p_letter}{row_idx+1}", "values": [[str(v)]]})
+                    updates.append({"range": f"'{acc}'!{l_letter}{row_idx+1}", "values": [[str(lk)]]})
+        
+        new_reels = [r for r in reel_data if r["id"] not in existing_ids]
+        new_rows = []
+        for r in new_reels:
+            nr = [""] * len(header)
+            nr[0] = r["id"]
+            nr[play_col] = str(r["views"])
+            nr[like_col] = str(r.get("like_count", 0))
+            new_rows.append(nr)
+        
+        if updates:
+            for i in range(0, len(updates), 100):
+                batch = updates[i:i+100]
+                body = {"valueInputOption": "USER_ENTERED", "data": batch}
+                requests.post(
+                    f"https://sheets.googleapis.com/v4/spreadsheets/{SPREADSHEET_ID}/values:batchUpdate",
+                    headers=auth_headers, json=body, timeout=60,
+                )
+        
+        if new_rows:
+            new_start = len(vals) + 1
+            ec = chr(64 + len(header)) if len(header) <= 26 else "A" + chr(64 + len(header) - 26)
+            sheets_put(SPREADSHEET_ID, acc, f"A{new_start}:{ec}{new_start + len(new_rows) - 1}", new_rows, auth_headers)
+        
+        log(f"  {acc}: 更新{len(updates)//2}条, 新增{len(new_rows)}条")
+    else:
+        # 没有今天列 → 追加新列
+        new_header = header + [f"{today} 播放", f"{today} 点赞"]
+        new_rows = [new_header]
+        existing_ids = set()
+        
+        for row in vals[1:]:
+            rid = row[0].strip() if row and row[0] else ""
+            existing_ids.add(rid)
+            if rid in new_map:
+                v, lk = new_map[rid]
+                new_row = row + [str(v), str(lk)]
+            else:
+                new_row = row + ["", ""]
+            new_rows.append(new_row)
+        
+        for r in reel_data:
+            if r["id"] not in existing_ids:
+                nr = [""] * len(new_header)
+                nr[0] = r["id"]
+                nr[-2] = str(r["views"])
+                nr[-1] = str(r.get("like_count", 0))
+                new_rows.append(nr)
+        
+        # First expand grid if needed
+        new_col_count = len(new_header)
+        if new_col_count > 26:
+            expand_grid(SPREADSHEET_ID, sid, new_col_count + 5, auth_headers)
+        
+        ec = chr(64 + new_col_count) if new_col_count <= 26 else "A" + chr(64 + new_col_count - 26)
+        result = sheets_put(SPREADSHEET_ID, acc, f"A1:{ec}{len(new_rows)}", new_rows, auth_headers)
+        status = "✅" if result.status_code == 200 else f"⚠️{result.status_code}"
+        log(f"  {acc}: {status} 追加列→{new_col_count}列, {len(new_rows)}行")
+    
+    time.sleep(0.5)
+
+log("✅ Sheets写入完成")
+
+
+# ========== 第三步：涨幅标记 ==========
+log("\n🎨 标记涨幅...")
+
+for acc in accounts:
+    sid = sheet_id_map.get(acc)
+    if sid is None:
+        continue
+    
+    r = sheets_get(SPREADSHEET_ID, acc, "A1:AZ", auth_headers)
+    vals = r.json().get("values", [])
+    if not vals:
+        continue
+    header = vals[0]
+    
+    yesterday_str = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    play_prev = next((i for i, h in enumerate(header) if yesterday_str in h and "播放" in h), None)
+    play_curr = next((i for i, h in enumerate(header) if today in h and "播放" in h), None)
+    
+    if play_prev is None or play_curr is None:
+        log(f"  {acc}: 缺对比列 (prev={yesterday_str}, curr={today})")
+        continue
+    
+    # 清除旧格式
+    clear_reqs = [{
+        "repeatCell": {
+            "range": {"sheetId": sid, "startRowIndex": 0, "endRowIndex": len(vals),
+                      "startColumnIndex": play_curr, "endColumnIndex": play_curr + 2},
+            "cell": {
+                "userEnteredFormat": {
+                    "backgroundColor": {"red": 1, "green": 1, "blue": 1},
+                    "textFormat": {"bold": False, "foregroundColor": {"red": 0, "green": 0, "blue": 0}},
+                },
+                "note": "",
+            },
+            "fields": "userEnteredFormat(backgroundColor,textFormat),note",
+        }
+    }]
+    requests.post(
+        f"https://sheets.googleapis.com/v4/spreadsheets/{SPREADSHEET_ID}:batchUpdate",
+        headers=auth_headers, json={"requests": clear_reqs}, timeout=30,
+    )
+    time.sleep(0.3)
+    
+    # 计算涨幅
+    mark_reqs = []
+    green_count = 0
+    for row_idx in range(1, len(vals)):
+        row = vals[row_idx]
+        if not row or not row[0]:
+            continue
+        try:
+            prev_v = int(float(row[play_prev])) if play_prev < len(row) and row[play_prev] else 0
+            curr_v = int(float(row[play_curr])) if play_curr < len(row) and row[play_curr] else 0
+        except:
+            continue
+        
+        if curr_v > prev_v and prev_v > 0:
+            inc = curr_v - prev_v
+            pct = round(inc / prev_v * 100, 1)
+            mark_reqs.append({
+                "repeatCell": {
+                    "range": {"sheetId": sid, "startRowIndex": row_idx, "endRowIndex": row_idx + 1,
+                              "startColumnIndex": play_curr, "endColumnIndex": play_curr + 1},
+                    "cell": {
+                        "userEnteredFormat": {
+                            "backgroundColor": {"red": 0.8, "green": 0.95, "blue": 0.8},
+                            "textFormat": {"bold": True, "foregroundColor": {"red": 0.0, "green": 0.4, "blue": 0.0}},
+                        },
+                        "note": f"📈 +{inc} (+{pct}%)",
+                    },
+                    "fields": "userEnteredFormat(backgroundColor,textFormat),note",
+                }
+            })
+            green_count += 1
+    
+    for i in range(0, len(mark_reqs), 200):
+        batch = mark_reqs[i:i+200]
+        requests.post(
+            f"https://sheets.googleapis.com/v4/spreadsheets/{SPREADSHEET_ID}:batchUpdate",
+            headers=auth_headers, json={"requests": batch}, timeout=60,
+        )
+    
+    log(f"  {acc}: 🟢 {green_count}个标记")
+
+log("\n✅ 全部完成！")
+
+
+# ========== 输出报告 ==========
+log("\n📋 今日报告")
+log("=" * 40)
+total_views_all = 0
+for username, data in all_data.items():
+    tv = sum(r["views"] for r in data["reels"])
+    tl = sum(r.get("like_count", 0) for r in data["reels"])
+    total_views_all += tv
+    log(f"{username}: {data['total']}条 ▶{tv:,} ♥{tl}")
+    top1 = data["reels"][0] if data["reels"] else None
+    if top1:
+        log(f"  最佳: {top1['id']} ▶{top1['views']:,}")
+log(f"\n总播放量: {total_views_all:,}")
+log(f"已更新: https://docs.google.com/spreadsheets/d/{SPREADSHEET_ID}")
