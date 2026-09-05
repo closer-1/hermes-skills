@@ -117,14 +117,39 @@ ps aux | grep -E "(gateway|telegram)" | grep -v grep  # Verify clean
 **Root Cause**: Xray's outbound proxy node (VLESS/VMess/Shadowsocks server) has gone stale — IP changed, server shut down, or the config expired. This is common with free or long-running proxy nodes (especially on Alibaba Cloud domestic servers that can't directly access foreign networks).
 
 **Diagnostic Steps**:
-1. Check Xray status: `ps aux | grep xray | grep -v grep`
+1. Check Xray status: `systemctl is-active xray`
 2. Check proxy ports: `ss -tlnp | grep -E "(10808|10809)"`
 3. Test proxy connectivity:
 ```bash
-curl -s --connect-timeout 10 --proxy http://127.0.0.1:10809 https://www.google.com -o /dev/null -w "HTTP %{http_code} (%{time_total}s)\n"
-curl -s --connect-timeout 10 --proxy http://127.0.0.1:10809 https://api.telegram.org -o /dev/null -w "HTTP %{http_code} (%{time_total}s)\n"
+curl -s --connect-timeout 10 --proxy http://127.0.0.1:10809 https://www.google.com -o /dev/null -w "HTTP %{http_code} (%{time_total}s)\\n"
+curl -s --connect-timeout 10 --proxy http://127.0.0.1:10809 https://api.telegram.org -o /dev/null -w "HTTP %{http_code} (%{time_total}s)\\n"
 ```
-4. Check Xray logs: `journalctl -u xray --no-pager -n 20 2>/dev/null || tail -30 /var/log/xray/access.log 2>/dev/null`
+4. **Check Xray journal for exact failure reason** — this is key to distinguishing dead node types:
+   ```bash
+   journalctl -u xray --no-pager -n 30
+   ```
+   Common failure signatures in the logs:
+   - **`tls: handshake failure`** → Node server is alive but TLS cert/sni mismatch (most common for expired REALITY/VLESS nodes)
+   - **`connection refused`** → Node server is down or port closed
+   - **`i/o timeout`** → Node unreachable (network/routing issue)
+   - **`failed to find an available destination`** → All retry attempts exhausted
+   
+   Also inspect config structure to confirm only one outbound:
+   ```bash
+   cat /usr/local/etc/xray/config.json | python3 -c "
+   import json,sys
+   d=json.load(sys.stdin)
+   print('=== 入站 ===')
+   for i in d.get('inbounds',[]):
+       print(i.get('protocol',''), i.get('port',''))
+   print('=== 出站 ===')
+   for i,o in enumerate(d.get('outbounds',[])):
+       tag=o.get('tag','')
+       p=o.get('protocol','')
+       addr=o.get('settings',{}).get('vnext',[{}])[0].get('address','')
+       print(f'{i}: [{tag}] {p} -> {addr}')
+   "
+   ```
 5. Inspect the current outbound config: `cat /usr/local/etc/xray/config.json | python3 -m json.tool`
 
 **Solution**: Replace the outbound node with a working one. See below for two methods: **vless:// link** (most common) and **Clash format** (alternative).
@@ -208,11 +233,9 @@ write_file("/usr/local/etc/xray/config.json", json.dumps(config, indent=2))
 **Step 4: Validate and restart**
 ```bash
 /usr/local/bin/xray run -test -config /usr/local/etc/xray/config.json
-pkill -f xray
-sleep 2
-/usr/local/bin/xray run -config /usr/local/etc/xray/config.json &>/dev/null &
+systemctl restart xray
 sleep 3
-ps aux | grep xray | grep -v grep
+systemctl is-active xray
 ```
 
 **Step 5: Test proxy**

@@ -86,6 +86,42 @@ pip install yt-dlp
 yt-dlp "https://www.instagram.com/reel/VIDEO_ID/"
 ```
 
+#### Method D: instaloader ⭐ (MOST RELIABLE on this server — 2026-08 verified)
+Manual HTML scraping (`/api/v1/media/{shortcode}/info/`, web page `og:video`/`video_url`/`contentUrl`) **fails**: Instagram returns empty shells (no video data in HTML). `instaloader` works through the Xray proxy and downloads the full mp4 (with audio track).
+
+```bash
+# Install (works with python3.11 venv)
+/root/.local/bin/python3.11 -m pip install instaloader --break-system-packages
+
+# Proxy + script (proxy is REQUIRED on Alibaba Cloud)
+cd <workdir>
+cat > dl.py << 'EOF'
+import instaloader, os, time
+os.environ['http_proxy'] = 'http://127.0.0.1:10809'
+os.environ['https_proxy'] = 'http://127.0.0.1:10809'
+L = instaloader.Instaloader(
+    dirname_pattern='./', filename_pattern='{shortcode}',
+    download_videos=True, download_video_thumbnails=False,
+    download_geotags=False, download_comments=False,
+    save_metadata=False, post_metadata_txt_pattern='',
+    max_connection_attempts=3, request_timeout=60,
+)
+for sc in ["SHORTCODE1", "SHORTCODE2"]:
+    post = instaloader.Post.from_shortcode(L.context, sc)
+    print(post.owner_username, (post.caption or '')[:80], flush=True)  # caption has title
+    L.download_post(post, target='.')
+    time.sleep(2)
+EOF
+/root/.local/bin/python3.11 -u dl.py
+```
+
+Key facts (verified 2026-08):
+- **Do NOT use `requests` to scrape reel pages** for video URLs — returns HTML shell with zero video data. instaloader handles auth/render internally.
+- Cookie login not even required for public reels — instaloader downloaded public reels without loading a session.
+- Output mp4 is ~11-20MB for 70-100s reels, includes audio track.
+- `post.owner_username` + `post.caption` = owner + title, useful for quick triage before full transcribe.
+- Then extract audio + transcribe (see next sections).
+
 ### 2. Audio Extraction
 
 ```bash
@@ -97,6 +133,42 @@ ffmpeg -i downloaded_video.mp4 -vn -acodec pcm_s16le -ar 44100 -ac 2 audio.wav
 ```
 
 ### 3. Speech-to-Text Transcription
+
+#### Option 1a: Using faster-whisper (PREFERRED on this server, 2026-08 verified)
+The `base` model (int8) gives accurate Chinese/English output on CPU. Requires python3.11 (delivered via `/root/.local/bin/python3.11`).
+
+```bash
+# Install once
+/root/.local/bin/python3.11 -m pip install faster-whisper --break-system-packages
+
+# Download static ffmpeg (system has none) if needed
+# /tmp/ffmpeg-7.0.2-amd64-static/ffmpeg available on this server
+
+# Extract 16kHz mono wav (required for whisper)
+FF=/tmp/ffmpeg-7.0.2-amd64-static/ffmpeg
+$FF -y -v error -i SHORTCODE.mp4 -ar 16000 -ac 1 -c:a pcm_s16le audio_SHORTCODE.wav
+
+# Transcribe one at a time (server RAM ~664MB → cannot parallelize; base=int8 ~560MB/instance)
+cat > transcribe.py << 'EOF'
+import sys
+from faster_whisper import WhisperModel
+model = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=4)
+sc = sys.argv[1]
+segments, info = model.transcribe(f"audio_{sc}.wav", language="en", beam_size=5)
+text = " ".join(s.text.strip() for s in segments)
+print(f"[{sc}]\n{text}")
+open(f"transcript_{sc}.txt", "w").write(text)
+EOF
+# ⚠️ Run EACH video with a 280s timeout in its own terminal call — loop over multiple videos
+# in one shell command can hit the 60s default timeout mid-way.
+/root/.local/bin/python3.11 transcribe.py SHORTCODE
+```
+
+Key facts:
+- **Sequential only** (RAM constraint) — one video per terminal call, `timeout 280`.
+- `language="en"` for English reels; use `"zh"` for Chinese. Beam_size=5 improves accuracy.
+- Homophone/ASR errors happen (esp. Chinese/English mixed) — correct using context when writing notes.
+- The same whisper base model was used to transcribe 33 Douyin videos (see `high-ticket-ip-lead-gen-douyin` skill).
 
 #### Option 1: Using Whisper (OpenAI)
 ```bash

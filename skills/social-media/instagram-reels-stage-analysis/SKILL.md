@@ -195,6 +195,45 @@ def group_by_series(reels, patterns):
 {timeline}
 ```
 
+## 快速账号健康诊断：从cron日报解析累计播放趋势
+
+当需要回答"Ins流量现在怎么样"（账号健康/限流/复苏判断）时，**不需要重新拉取API数据**，直接解析已有的每日监控日报存档即可。cron日报保存在 `~/.hermes/cron/output/<job_id>/*.md`（每个日期一个文件）。
+
+**诊断两个关键账号状态：**
+1. **限流锁死**：账号累计播放量连续多天（>2周）几乎不动，每天只涨几到几十播放 → 算法彻底卡死，铺内容无效。
+2. **健康复苏**：累计播放量每日稳定递增，且单日增量持续放大（加速）→ 账号回归健康，值得加码投放/内容。
+
+**用execute_code批量解析日报提取累计播放序列：**
+
+```python
+import os, re, glob
+from collections import OrderedDict
+
+d = "/root/.hermes/cron/output/58499214b9d4/"  # 替换为实际job_id
+files = sorted(glob.glob(d + "*.md"))
+by_date = OrderedDict()
+for f in files:
+    date = os.path.basename(f)[:10]
+    if not ("2026-0" in date or "2026-1" in date): continue
+    with open(f) as fh: content = fh.read()
+    acc_stats = {}
+    # 匹配script output行: "[05:00:59] hue66328: 57条 ▶730,639 ♥466"
+    for m in re.finditer(r'\[05:\d\d:\d+\]\s+(\w+):\s*(\d+)条\s*▶([\d,]+)\s*♥(\d+)', content):
+        acc, cnt, views = m.group(1), int(m.group(2)), int(m.group(3).replace(',',''))
+        acc_stats[acc] = (cnt, views)
+    # 若script段没匹配到，尝试从Response的markdown表格提取:
+    #   r'\|\s*(\w+)\s*\|\s*(\d+)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)'
+    if acc_stats: by_date[date] = acc_stats
+# 打印各账号按日累计播放，看趋势
+```
+
+**诊断判据：**
+- 单账号累计播放**连续15天以上日均增量 < 50** → 判定限流锁死（如 hue66328 22天仅+735）。
+- 单账号累计播放**每日增量稳定在千级且递增** → 健康复苏（如 hu975380 日增+6000~6500 且8/18后加速到1.1万）。
+- 判断"这个号还能不能救"：锁死的号集中精力到健康号，别浪费内容产能。
+
+**⚠️ 注意口径变化**：8/2前后若监控新增了账号，总播放量不可直接跨段对比，要**按账号分别看**，别被大盘总数误导。
+
 ## 关键经验
 
 1. **不要只看总体平均** — 按阶段切分才能发现拐点

@@ -5,6 +5,15 @@ description: Instagram Reels播放量自动监控方案 — 2026年。使用requ
 
 # Instagram Reels 播放量监控方案 (2026)
 
+## 账号分类（2026-08 用户确认）
+- **人设号**（剔纯#tag产品，只留人设）：hu975380(81人设/149总)、hue66328(57人设/124总)、firenzeluxcraft(53人设/109总)
+- **产品号**（全量监控不过滤）：yikenwan(373条，翻全量32页~43s)
+- **同行号**（剔纯#tag基本全量）：bagmaster6688(195条，几乎全是内容素材，仅1纯tag)
+- 用户明确：yikenwan是纯产品号→直接监控全部勿过滤；产品=纯#bag/#tag素材
+- 过滤边界注意：`##bag`、`#bag bag` 类单#正则会漏判，用严格正则剔除
+- 状态文件 ~/.hermes/data/reel_tracking_state.json；监控数不用写死，发新人设自动扩大
+- cron脚本超时已在config.yaml设cron.script_timeout_seconds=300（5号全量实测~110s贴近120s默认）
+
 ## ✅ 可行方案：requests + Instagram内部API（推荐，当前使用）
 
 **原理**：用Python requests直接调Instagram的 `feed/user/{username}/username/` API，配合移动端User-Agent和有效cookies，无需浏览器。
@@ -165,11 +174,44 @@ with open(f'/root/.hermes/data/instagram_{datetime.now().strftime("%Y-%m-%d")}.j
 6. **cookies过期处理**：详见下方「Cookie过期诊断与处理」章节。注意：过期后的API表现是**200 + HTML**（不是401/403），容易误判为端点变更。
 7. **cron脚本超时设置**：7个号 + Sheets操作总耗时约77秒。cron框架的脚本执行时限为120秒，如果新增账号或取消limit，注意总时间不要超过120秒。每个账号拉取约需5-10秒，50条Reels约3-5次API调用。
 
+### 验证Cookie有效性的正确方法（2026-09-05 踩坑实测）
+
+**❌ 错误方法**：用桌面UA直接访问 `https://www.instagram.com/` 看是否返回登录页判定。这**会误判"未登录"**——即使cookie有效，桌面UA+未暖session也会被IG拒绝显示feed，此时看到的只是IG的SPA壳（约500KB已登录内容，但肉眼判断困难且不稳定）。
+
+**✅ 正确验证 = 完全复刻监控脚本原生请求流程**：
+1. 用**移动端API头**（UA + X-IG-App-ID + X-Requested-With）
+2. 走Xray代理（127.0.0.1:10809）
+3. **先暖session** 访问 `https://www.instagram.com/`（拿csrftoken，加到X-CSRFToken header）
+4. 调 `https://www.instagram.com/api/v1/feed/user/{user}/username/?count=12`
+5. 判断标准：返回 JSON 且 `items[]` 有 `media_type==2` 项、带 `play_count` → **cookie有效** ✅
+
+```python
+# 快速验证代码（含proxy判断node连通性）
+# warm首页 → csrf → feed/user test
+# 若 get.sheets / feed 偶发超时或空，多试一次即可（Xray节点对部分域名偶发抖动）
+```
+
+**经验**：cookie 只要在移动API端点能抓到 `play_count` 就 100% 有效，别被"访问主页看起来像未登录"误导。
+
+### 脚本偶发 `KeyError: 'sheets'`（2026-09-05 实测）
+
+**症状**：monitor脚本采集5个号全成功后，写Sheets第一步 `resp.json()["sheets"]` 抛 `KeyError: 'sheets'`。
+
+**根因**：该次对 `sheets.googleapis.com/v4/spreadsheets/{id}?fields=sheets.properties` 的请求偶发返回了非正常内容（多为Xray新加坡节点对Google API的间歇性抖动/超时返回错误体），并非cookies或代码bug。
+
+**处理**：**直接重跑完整脚本即可**，二次往往全通（实测重跑成功、5号全写入）。若反复失败，再排查代理/GCP凭证。判断依据：若采集阶段（走IG）全OK、只有Sheets第一步偶发崩 --> 不是cookie问题，是Google连接抖动。
+
 ### Cookie过期诊断与处理
 
-#### ⚠️ 关键发现：Cookie过期后API返回200+HTML（而非401）
+#### ⚠️ 关键发现：Cookie过期的两种表现（200+HTML 或 401 JSON，视IG后台策略）
 
-当sessionid过期时，Instagram的 `/api/v1/feed/user/{username}/username/` 端点**不会**返回401/403，而是返回 **200 + 完整的Instagram app shell HTML（约500KB）**。这表现为 `r.json()` 抛出 `JSONDecodeError`，容易被误判为API端点变更。
+**2026-09-05 实测更新**：IG 已开始对失效 session 返回 **干净的 401 + JSON**（不再总是 200+HTML）：
+```json
+{"message": "Please wait a few minutes before you try again.", "require_login": true, "igweb_rollout": true, "status": "fail"}
+```
+`require_login: true` = session 未认证/已失效的确定信号。此时各账号全报 `401`、`r.json()` 正常但拿不到 items，代价是**所有账号当天全写 0 到表格**，触发大量假"播放下降"告警。诊断要点：代理正常（首页200）但 API 稳定 401 require_login:true → 100% 是 cookie 过期，不是代理/代码问题，重跑也无济于事，必须人工换 cookie。
+
+**早期表现（仍可能遇到）**：返回 **200 + 完整的Instagram app shell HTML（约500KB）**。表现为 `r.json()` 抛出 `JSONDecodeError`，容易被误判为API端点变更。
 
 **⚠️ 底层机制：requests.Session默认跟随重定向（allow_redirects=True），当cookie过期时：**
 1. API返回 `302 → /auth_platform/`（登录页重定向）
@@ -580,7 +622,7 @@ def url_enc_range(sheet_name, range_str):
 # GET 时使用 URL 编码
 r = requests.get(
     f"https://sheets.googleapis.com/v4/spreadsheets/{id}/values/{url_enc_range(sheet_name, 'A1:AZ')}",
-    headers=auth_headers, timeout=15)
+        headers=auth_headers, timeout=45)
 
 # PUT 写入也需要 URL 编码
 rng = url_enc_range(sheet_name, 'A1:AA10')
@@ -614,9 +656,114 @@ if new_col_count > 26:
     expand_grid(SPREADSHEET_ID, sid, new_col_count + 5, auth_headers)
 ```
 
-### ⏰ 超时故障与恢复方案（2026-07-22 新增）
+### 🔥 追加列超过 52 列：列字母 bug（2026-08-11 根因，必读）
 
-**问题**：cron框架的120s脚本超时导致采集失败。分析后发现实际运行脚本时终端被安全扫描器（Tirith）拦截，无法通过 `terminal()` 执行。但通过 `execute_code()` 直接从hermes_tools环境运行Python脚本可以成功执行。
+**症状**：监控脚本对所有追踪号（hue66328/hu975380/firenzeluxcraft/yikenwan）输出 `⚠️400 追加列→53列`，而 bagmaster6688（21列）正常。cron 显示 `ok`，数据 json 每天都有，但表格停在某天不再更新。
+
+**根因（一等 bug）**：当 new_col_count>52 时，手写列转换崩了：
+```python
+ec = chr(64 + new_col_count) if new_col_count <= 26 else "A" + chr(64 + new_col_count - 26)
+# new_col_count=53 → chr(64+53-26)=chr(91)='[' → "A[" 非法引用 → API 400 INVALID_ARGUMENT
+```
+`chr(64+53-26)=chr(91)='[` 不是字母。51列时尚好（AZ），一旦目标列数到 53（即现有51列+今天2列），就崩。**第一次触发=固定某天**（列数跨过52的那天），此后天天失败但 cron 仍 ok。
+
+**勿用 `chr()` 硬拼**，用通用 0-based→Excel 列字母：
+```python
+def col_letter(idx):  # idx 是 0-based 列索引
+    n = idx + 1
+    s = ""
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        s = chr(65 + rem) + s
+    return s
+```
+替换点（注意 len() 是列数，最后一列 index = len-1）：
+- 追加列分支：`ec = col_letter(new_col_count - 1)` 而不是 `chr(64+new_col_count)`
+- 覆盖已有今天列 branch：`p_letter = col_letter(play_col)`（play_col 是 0-based index）
+- 新增行 append：`ec = col_letter(len(header) - 1)`
+
+**故障预警机制**：cron 返回 ok 不代表写入成功。取 sheets 列表后主动把表头 `A1:AZ1` 拉回来核对"最后日期列"是否等于今天，若落后>1天立即告警。见下方 v2.1 章节的 URL 编码要求。
+
+### ⚠️ 读取范围 A1:AZ 上限 bug（2026-08-11 二次事故元凶）
+
+**症状**：表格列数超过 52 后，脚本里**所有** `sheets_get("A1:AZ")`（52列上限）会**读不全**表头。若"今天"列被推到 52 列之外，脚本误以为今天列不存在 → 走"追加列"分支 → **重复追加今天列**，导致表格出现重复列、列顺序错乱、甚至某天播放/点赞分离。
+
+**本次次生的惨痛教训**：补历史列时把表格扩到 94 列后，直接重跑完整脚本，因 `A1:AZ` 读不到已存在的新列，**又重复 add 了一次 8-11 列**，把刚补好的表又搞乱 → 被迫彻底重建。
+
+**根因**：脚本读表格表头用的是固定 `A1:AZ`（52列），超 52 列就瞎。**修复**：所有 `sheets_get` 统一扩大到 `A1:GC`（200列，够未来~66个工作日的2列/天）。**涉及 3 处**：写入阶段(原A1:AZ)、校验阶段(原A1:CF)、标记阶段(原A1:AZ)。校验段曾漏改(A1:CF=83列)导致校验假报"今天列未找到"。
+
+**❌ 经典错误示范**（勿学）：
+```python
+r = sheets_get(..., "A1:AZ", ...)   # 52列就截断
+```
+
+**✔️ 正确**：统一 `"A1:GC"`（或动态算列数）。
+
+**自查校验**：每次跑完脚本看"校验"输出。若出现 `⚠️ 校验发现问题: ❌ 今天()写入的播放列未找到` → 先查校验段读取范围是否太窄，别急着改数据。
+
+> 旧章节「追加列超过 Z 列的修复」只解决了 `chr(64+n)` 的 26 列问题（expand_grid），未触及 52 列以上的字母 bug，本次已用 `col_letter()` 彻底统一修复。
+
+### 🕘 历史数据回填（补缺失天，2026-08-11 实践）
+
+当某几天写入失败（如上面的列字母 bug），表格缺了中间几天的列。因为每天的数据快照都存于 `/root/.hermes/data/instagram_{date}.json`，可回填。
+
+**推荐策略：重写全表**（而非 insertDimension 插列移动数据——插入会右移已有列，且 Sheets API 移动后原列 index 全变，易错）。
+
+步骤：
+1. **先 DRY_RUN 校验**：构建好新矩阵后只打印不写入，核对「每列对齐到正确日期」（尤其确认被挤到后面的最新列如 08-11 还在有值）。
+2. **构建新表头**：遍历原表头，在「缺失日期后的首个日期列（如 08-11 播放）」出现前插入缺失天的表头（每日期2列+空列分隔，与原有结构一致）。
+3. **⚠️ 关键坑**：填数据时**不能用读出来的旧列索引 `ci` 去填新行**——中间插列后旧列（如 08-11）位置右移了，旧 `ci` 会指向错误位置甚至越界，导致数据错位/丢失（实测 08-11 全空）。**必须按日期重新建立「新表头位置」映射**：
+   ```python
+   # 新表头 date -> (play_idx, like_idx)
+   nplay={}; nlike={}
+   for i,hh in enumerate(new_header):
+       if hh and "播放" in hh: nplay[hh.replace(" 播放","").strip()]=i
+       elif hh and "点赞" in hh: nlike[hh.replace(" 点赞","").strip()]=i
+   # 每行，每个日期：值还是取原表（在→dplay/dlike），缺失天从 json 取，再按 nplay/nlike 填
+   ```
+4. **数据来源**：每个日期优先用「当前表格现有列」的值（保留已有数据），缺失天从对应日 json 的 `reels` 里按 `id` 匹配取 `views`/`like_count`。
+5. 覆盖写回 `A1:{col_letter(nc-1)}{len(rows)}`，一次 PUT。
+
+**坑清单**：
+- 只用旧 `col_infos` 索引填新矩阵 → 新列错位（本次 08-11 变空）
+- 插入前先 `DRY_RUN` 打印每行几个关键日期列的值，肉眼核对递增合理
+- 空行（A列无ID的尾部行）跳过，别并入导致行数错乱
+
+**回填后的格式处理（重要，本次遗漏）**：
+- `values.update`(PUT) **只改值不动格式** → 原有列的涨幅标记（绿色/粗体/note）自动保留，**无需重标旧列**，别担心清掉。
+- 新增列（缺失天 + 最新天）**天然无格式**，需手动补涨幅标记。脚本第三步默认只标"今天 vs 昨天"，所以要**补齐 N 天就逐日标记**：对每个缺失日期 D（含最新天），算 `D播放 - D-1播放 > 0 且 D-1>0 → 标 D 列绿`。
+- 读格式用 `spreadsheets.get` + `includeGridData=true` + `ranges`（A1 含 sheet 名，如 `'hu975380'!A1:BT50`），单元格取 `userEnteredFormat.backgroundColor` 和 `note`。⚠️ `batchUpdate` 里**没有** getCells（公共 API 不支持）。
+- 补标记通用代码：`repeatCell`，cell 设为 `backgroundColor(0.8,0.95,0.8)` + `textFormat(bold,深绿0.4)` + `note:"📈 +{inc} (+{pct}%)"`，`fields:"userEnteredFormat(backgroundColor,textFormat),note"`，每批≤200 个请求。
+
+### 🕵️ 空格逐个排查方法论（2026-08-11 末端实践，补缺前必读）
+
+用户会要求"逐个素材查空格、有数据就补上并验证"。逐行逐格扫描时，把每个空分成**三类**，避免瞎补：
+
+**① 能补（json有数据但表格空）** → 有对应天 `instagram_{date}.json` 里该 reel 的 views/like。用 `values:batchUpdate` 按 `(列索引,行号,值)` 补上。
+
+**② 补不了（历史采集断档，json 也没有）** → 某几天整段 json 就缺失（如 07-26~07-31 代理挂/采集骤减），对应天的任何素材都没有快照值，**无法从历史补**。此时该素材"有值日-空-有值日"呈碎片状，空的是整个时间段。**唯一补救**是实时重采这些素材当前播放量，但那只能填"最新观测日"，且会破坏历史列的日期语义，**不推荐**。如实告知用户这是历史断档，从今天起已修复+校验兜底。
+
+**③ 不该补（设计性空白）** → 人设号里**纯#tag产品素材**（如 `#bag`）按 `SKIP_HASH_ONLY` 规则被过滤，不纳入监控 → **整行空白是正常行为**，不是缺失。排查前先用 `is_hash_only_product(caption)` 判断素材属性，区分"该监控却空"和"本来就不监控"。用户对此有明确预期（方案A：纯#tag产品素材不监控）。
+
+**判断一个空格是否"该补"的两道关卡：**
+- **json 有无该天数据**：没有→补不了；有→进下一关
+- **单调性验证（关键）**：补入值必须满足 `前一个有值日 ≤ 补入值 ≤ 后一个有值日`（播放量只增不减）。若补入值 < 前日 或 > 后日，说明 json 那天的值和表格其它天口径不一致（不同采集时刻/口径），补进去会制造回落异常 → **该值不该补**。
+
+```python
+# 单调性验证片段（播放量只增不减）
+prev_v=None; next_v=None
+for d0 in dates:  # 找该行日期前的最近有值播放日
+    if d0<d and 该格有值: prev_v=int(row[d0播放])
+for d1 in reversed(dates):
+    if d1>d and 该格有值: next_v=int(row[d1播放])
+bad = (prev_v is not None and pv<prev_v) or (next_v is not None and pv>next_v)
+```
+
+**只补播放 >0 的值**，跳过 0（0 通常表示采集异常/刚发布，填 0 会造成"该天0次日骤增"的假跳动）。`values.update`/`values:batchUpdate` 写值时**不动格式**，所以补值不会清掉历史量标记，但补过的格子若无格式需自行补标记。
+
+**逐格验证**：补完后重扫一遍，输出每个账号"区间内仍有空 X 行/Y 格 + 单调回落违规 Z"，据此向用户汇报"能补的已补、补不了的是历史断档、不该补的是过滤产品素材"三类结果。
+
+
 
 **恢复方案**：当 `instagram_reel_monitor.py` 因cron超时或安全扫描拦截失败时：
 
@@ -693,22 +840,71 @@ if new_col_count > 26:
 - 按 `taken_at` 降序排列（最新在前）
 - 批量用Sheets REST API的`values:batchUpdate`和`:batchUpdate`接口
 
-### 账号监控数配置
+### 素材类型过滤（产品素材剔除，2026-08-01 新增）
 
-当前监控配置（写死在 `instagram_reel_monitor.py` 的 `CONFIG` 字典中）：
+**用户确认**：hu975380 账号里 **纯 `#bag` tag 的素材是产品素材，不需监控**；需要监控的只有**人设素材**（真人讲解类，caption 含 let's talk / let's take a look / 皮料工艺词 等）。
+
+按账号开关 `SKIP_HASH_ONLY`：
 ```python
-CONFIG = {
-    "hue66328": 49,
-    "hu975380": 55,
-    "firenzeluxcraft": 45,
-    "yikenwan": 100,       # capped: was None (unlimited), reduced to avoid timeout
+SKIP_HASH_ONLY = {
+    "hue66328": False,
+    "hu975380": True,   # 跳过纯#tag产品，只监控人设素材
+    "firenzeluxcraft": False,
+    "yikenwan": False,
 }
-# 已移除：purecraftcuir（号被找回）, nadaszcelt（无公开数据/已死）, bagmaster6688（号被找回）
 ```
 
-⚠️ **关键教训：不要将任何账号设为 `None` (unlimited)**。`yikenwan` 之前设为 `None` 导致每次抓取 300+ 条Reels（占用约40s），整个脚本跑完需180-200s，超过cron框架的120s超时限制。设 cap 为 100 后单个账号抓取降至 ~10s，总耗时降至 ~77s。
+过滤函数：
+```python
+def is_hash_only_product(caption):
+    if not caption or not caption.strip():
+        return True
+    text = re.sub(r"#\w+", "", caption).strip()
+    return len(text) == 0
+```
 
-### 生产版完整工作流
+**实测素材分类（2026-08-01，严格口径=去净单个#tag后剩≥5字符）**：
+
+| 账号 | 全部 video | 产品(纯#tag) | **人设(讲解类)** |
+|------|-----------|-------------|-----------------|
+| hu975380 | 149 | 68 | **81** |
+| hue66328 | 124 | 67 | **57** |
+
+人设素材全是 `Let's talk about / Let's take a look` 讲解系列，无混入。⚠️ 边界案例：`##bag`（双井号）、`#bag bag`（tag后带词）用 `re.sub(r"#\w+","",caption)` 会漏判为人设，需用 `is_hash_only_product` 的严格逻辑（去净后剩<5字符=产品）。hue66328 和 hu975380 均已开启 SKIP_HASH_ONLY。
+
+⚠️ 其他账号（firenzeluxcraft/yikenwan）暂未开启过滤（保持全量）。若这些账号也混有纯#tag产品素材需剔除，把对应账号设为 True 即可。
+
+### 账号监控数配置（自动扩量模式，2026-08-01 起）
+
+**不再写死监控数**。自动扩量机制：每个账号的监控条数存于状态文件 `~/.hermes/data/reel_tracking_state.json`，每次运行自动探测账号实际 video reels 总数，若超出当前监控数则自动扩大（"更新一个扩大一个"）。
+
+```python
+INITIAL_LIMITS = {   # 初始基线（状态缺失时兜底）
+    "hu975380": 77,  # 用户确认的当前素材数
+    "hue66328": 49,
+    "firenzeluxcraft": 45,
+    "yikenwan": 100,
+}
+SAFE_CAPS = {        # 仅超时保护上限，非监控目标
+    "hue66328": 120,
+    "hu975380": 200,
+    "firenzeluxcraft": 120,
+    "yikenwan": 150,
+}
+```
+
+**探测逻辑**：`fetch_cnt = min(current_monitor + 15, SAFE_CAP)`，抓完若 `len(reels) > current_monitor` 则把 state 更新为实际抓到的条数并 `save_state`。因此每次运行最多 `+15` 条地渐进扩量（直到追上真实总数），既满足"发现新素材自动扩大"，又把每次 cron 运行工作量控制在 120s 超时限制内。**实测** hu975380 首次运行 77→92，总耗时 ~61s（4个号扩到 64/92/60/115 条）。
+
+⚠️ **保留教训：不要将任何账号设为无限量**。虽然自动扩量会渐进增大监控数，但 SAFE_CAPS 必须保留（防账号突然发大量素材导致翻页过多超时）。实测各号真实 video 素材数：hu975380≈149, hue66328≥120, firenzeluxcraft≈109, yikenwan≈156。
+
+### 生产版完整工作流（含 2026-08-11 新增的「数据完整性校验」）
+
+脚本 `~/.hermes/scripts/instagram_reel_monitor.py` 现为四阶段：**采集 → 写入 → 🔍数据完整性校验 → 涨幅标记 → 报告**。校验作用：防止"cron返回ok但实际没写进表格"的静默失败（历史教训）。校验项：
+1. **今天列是否存在**（读 `A1:GC`，若找不到今天列 → ❌ 告警"播放列未找到"，多为读取范围 bug 而非真丢）
+2. **写入行数 ≥ 采集数90%**（防丢数据）
+3. **播放量回落检查**：今日 vs 昨日，`↓>30%` 黄标、`↓≥90%` 报"疑似IG清洗/删帖"。正常应 `↑N ↓0`。
+
+**识别校验报错的含义**：若报"缺前一天列/今天列未找到"，先怀疑**读取范围是否够宽**（所有 sheets_get 须 `A1:GC` 而非 `A1:AZ`），别急着改数据或重建表格——那是上次事故的坑。
 
 #### 1. 筛选账号监控数
 
@@ -896,6 +1092,31 @@ Sheet ID: `1tl8y7GJemuH8nnzyKi5qZ_TjCOw0EY57FSszbV_RNsw`
 
 每个账号Sheet结构（横行排列）：
 | 视频ID | date1播放 | date1点赞 | (空) | date2播放 | date2点赞 | (空) | ... |
+
+### ⚠️ Sheet日期列与时区错位问题（2026-08-01 新增）
+
+**问题**：脚本用 `today = datetime.now().strftime("%Y-%m-%d")` 标专栏标题，而 `datetime.now()` 是**服务器本地时区（CST东八区）**。但用户运营的"今天"（中东/目标市场时区）可能落后服务器，导致表格专栏标错日期。
+
+**实际教训**：服务器显示 8-01 凌晨时，脚本把当天 IG 数据写进 `2026-08-01` 列；但用户坚持"今天是 7-31"。更糟的是某天 cron 失败（代理挂）那天的列根本没建，形成错位+缺列。
+
+**修复流程**（改表头不改数据，安全无错位）：
+1. 读表头定位错误日期列：`GET /v4/spreadsheets/{id}/values/'{sheet}'!A1:AZ1`
+2. 用 `values:batchUpdate` 只改表头单元格文字（把 `2026-08-01 播放` → `2026-07-31 播放`），数据行不动
+3. 所有账号 sheet 都要改（hue66328/hu975380/firenzeluxcraft/yikenwan）
+4. 注意：URL 里 sheet 名要 URL 编码（见上方 v2.1 章节）
+
+**防复发**：cron 失败某天会导致"缺列+错误日期"双问题。建议跑完脚本后主动核对表头：
+- 读 `A1:AZ1`，检查日期列是否连续、是否等于预期时区的"今天"
+- 若 cron 前一天失败，先补建缺的那天列（用对的日期），再把实时数据写进去，而不是让脚本自动追加当前日期列。
+
+**更稳方案**：若需按指定时区标"今天"，在脚本里显式指定时区而非 `datetime.now()`：
+```python
+from datetime import datetime, timezone, timedelta
+TZ = timezone(timedelta(hours=3))  # 例：中东 +3
+today = datetime.now(TZ).strftime("%Y-%m-%d")
+```
+
+**判断 cookie 归属注意**：`sessionid` 形如 `80071923688%3Axxx`，用 `sessionid.split("%")[0]` 看真正的账号 ID。文件名可能只是改名（如 `instagram_bagking668.json` 实际存的是 80071923688 的旧会话），别被文件名误导以为那是独立账号。
 
 ### Cronjob配置
 

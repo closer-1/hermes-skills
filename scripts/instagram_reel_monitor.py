@@ -5,7 +5,7 @@ Instagram Reels 全自动监控 + 写入Google Sheets + 涨幅标记
 
 v2.1 - Fixed: URL encoding for sheet ranges, grid expansion for columns > Z
 """
-import requests, json, os, time, sys
+import requests, json, os, time, sys, re
 from datetime import datetime, timedelta
 
 import urllib.parse
@@ -17,14 +17,78 @@ SPREADSHEET_ID = "1tl8y7GJemuH8nnzyKi5qZ_TjCOw0EY57FSszbV_RNsw"
 GCP_SA_FILE = "/root/.hermes/gcp-service-account.json"
 HISTORY_DIR = "/root/.hermes/data"
 
-CONFIG = {
-    "hue66328": 49,
-    "hu975380": 55,
-    "purecraftcuir": 50,
-    "nadaszcelt": 68,
-    "firenzeluxcraft": 45,
-    "yikenwan": 100,
+# 已移除：purecraftcuir（号被找回）, nadaszcelt（无公开数据/已死）, bagmaster6688（号被找回）
+
+# ===== 自动扩量机制（2026-08-01 新增）=====
+# 不再写死监控数。每个账号的监控条数存入状态文件 react_tracking_state.json，
+# 每次运行自动探测账号当前实际 video reels 总数，若发现新素材(实际数>已监控数)
+# 则自动扩大监控范围（更新一个扩大一个）。SAFE_CAPS 仅作超时保护上限，非写入量。
+STATE_FILE = "/root/.hermes/data/reel_tracking_state.json"
+# 各账号安全保护上限（防止探测翻页过多导致cron超时），不是监控目标数
+SAFE_CAPS = {
+    "hue66328": 150,
+    "hu975380": 200,
+    "firenzeluxcraft": 150,
+    "yikenwan": 420,       # 产品号，全量监控（实测373条）
+    "bagmaster6688": 260,  # 同行号，全量监控内容素材（实测198条）
 }
+# 初始监控数：首次运行/状态缺失时的默认值（=该号实测应监控素材数）
+INITIAL_LIMITS = {
+    "hue66328": 57,        # 人设号：剔产品后留57人设（124=67产品+57人设）
+    "hu975380": 81,        # 人设号：剔产品后留81人设（149=68产品+81人设）
+    "firenzeluxcraft": 53, # 人设号：剔产品后留53人设（109=56产品+53人设）
+    "yikenwan": 373,       # 产品号：直接监控全部（实测373条，不过滤）
+    "bagmaster6688": 195,  # 同行号：几乎全是内容素材（198=1纯tag+195内容）
+}
+# ===== 素材类型过滤（仅人设号开启，产品号/同行号按需）=====
+# 人设号：剔除"纯#tag"产品素材，只监控真人讲解类人设素材。
+# 产品号(yikenwan)：全量监控，不过滤。同行号(bagmaster6688)：剔除极少纯#tag，基本全量。
+SKIP_HASH_ONLY = {
+    "hue66328": True,       # 人设号：剔纯#tag产品
+    "hu975380": True,       # 人设号：剔纯#tag产品
+    "firenzeluxcraft": True,  # 人设号：剔纯#tag产品
+    "yikenwan": False,      # 产品号：直接监控全部，不过滤
+    "bagmaster6688": True,  # 同行号：剔纯#tag(仅1条)，基本全量监控内容
+}
+
+
+def is_hash_only_product(caption):
+    """判断是否为纯 hashtag 产品素材（如仅 '#bag'、'##bag'、'#bag bag'），无实质讲解文案。
+    规则：去掉所有 #开头标签（含多井号、井号后带词）后，若剩余实质文字 <5 个字符则视为产品。"""
+    if not caption or not caption.strip():
+        return True
+    # 去掉所有 #单词 标签（兼容 '##bag' 双井号、'#bag bag' 等）
+    text = re.sub(r"#[\w]+", "", caption)
+    text = re.sub(r"#\s+", "", text).strip()   # 处理多余井号残留
+    text = re.sub(r"\s+", " ", text).strip()
+    return len(text) < 5
+
+
+def is_persona(caption, skip_hash_only=False):
+    """判断素材是否应纳入监控（人设素材）。skip_hash_only=True 时，纯#tag产品剔除。"""
+    if skip_hash_only and is_hash_only_product(caption):
+        return False
+    return True
+
+def load_state():
+    """读取每个账号当前应监控的素材数。缺失则用 INITIAL_LIMITS 兜底。"""
+    state = {}
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE) as f:
+                saved = json.load(f)
+                state = saved.get("limits", saved)
+        except Exception:
+            state = {}
+    for acc, init in INITIAL_LIMITS.items():
+        if acc not in state or not isinstance(state.get(acc), int):
+            state[acc] = init
+    return state
+
+def save_state(state):
+    with open(STATE_FILE, "w") as f:
+        json.dump({"limits": state, "updated_at": datetime.now().isoformat()}, f, indent=2)
+
 
 MOBILE_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
@@ -46,6 +110,16 @@ def log(msg):
     sys.stdout.flush()
 
 
+def col_letter(idx):
+    """0-based 列索引 → Excel 列字母（支持超过 52 列，如 51→AZ, 52→BA）。"""
+    n = idx + 1
+    s = ""
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        s = chr(65 + rem) + s
+    return s
+
+
 # ========== Helper for Sheets API ==========
 def url_enc_range(sheet_name, range_str):
     """Return URL-encoded A1 notation range with single-quoted sheet name."""
@@ -55,7 +129,7 @@ def sheets_get(spreadsheet_id, sheet_name, range_str, headers):
     rng = url_enc_range(sheet_name, range_str)
     return requests.get(
         f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}/values/{rng}",
-        headers=headers, timeout=15)
+        headers=headers, timeout=45)
 
 def sheets_put(spreadsheet_id, sheet_name, range_str, values, headers):
     rng = url_enc_range(sheet_name, range_str)
@@ -134,6 +208,7 @@ def fetch_reels(username, max_count=999, page_timeout=120):
                     "like_count": reel.get("like_count", 0),
                     "comment_count": reel.get("comment_count", 0),
                     "taken_at": reel.get("taken_at", 0),
+                    "caption": (reel.get("caption") or {}).get("text", ""),
                 })
         if not data.get("more_available"):
             break
@@ -144,23 +219,47 @@ def fetch_reels(username, max_count=999, page_timeout=120):
 
 
 all_data = {}
+state = load_state()
 today = datetime.now().strftime("%Y-%m-%d")
-log(f"📊 监控 {today}")
+log(f"📊 监控 {today}（自动扩量模式）")
 
-for username, limit in CONFIG.items():
-    fetch_cnt = limit if limit else 999
+expanded_notice = []
+filtered_notice = []
+for username in INITIAL_LIMITS.keys():
+    # 当前应监控数 + 探测窗口（多抓若干条探测是否有新素材）
+    current_monitor = state.get(username, INITIAL_LIMITS[username])
+    # 探测窗口 = 当前数 + 涨幅探测余量(15条)，但不超过 SAFE_CAP 防超时
+    fetch_cnt = min(current_monitor + 15, SAFE_CAPS.get(username, current_monitor + 15))
     reels = fetch_reels(username, fetch_cnt)
     if not reels:
         log(f"  {username}: ❌ 无数据")
         continue
-    if limit:
-        truncated = reels[:limit]
-    else:
-        truncated = reels
+    # 过滤产品素材（纯#tag）——只对已配置 SKIP_HASH_ONLY 的账号生效
+    skip_hash = SKIP_HASH_ONLY.get(username, False)
+    if skip_hash:
+        before = len(reels)
+        reels = [r for r in reels if is_persona(r.get("caption", ""), skip_hash_only=True)]
+        dropped = before - len(reels)
+        if dropped > 0:
+            filtered_notice.append(f"{username} 剔除{dropped}条产品素材")
+    actual_count = len(reels)  # 过滤后实际人设素材条数
+    truncated = reels  # 全部纳入监控（自动扩量）
+    # 自动扩量：新人设素材出现(实际数>当前监控数) → 自动扩大监控范围
+    if actual_count > current_monitor:
+        state[username] = actual_count
+        save_state(state)
+        added = actual_count - current_monitor
+        expanded_notice.append(f"{username}: {current_monitor}→{actual_count}（+{added}）")
     all_data[username] = {"reels": truncated, "total": len(truncated), "date": today}
     tv = sum(r["views"] for r in truncated)
     tl = sum(r.get("like_count", 0) for r in truncated)
     log(f"  {username}: {len(truncated)}条 ▶{tv:,} ♥{tl}")
+
+if filtered_notice:
+    log("  🚫 产品素材过滤: " + "; ".join(filtered_notice))
+if expanded_notice:
+    log("  🔄 自动扩量: " + "; ".join(expanded_notice))
+save_state(state)
 
 # 保存
 os.makedirs(HISTORY_DIR, exist_ok=True)
@@ -184,11 +283,11 @@ auth_headers = {"Authorization": f"Bearer {gcp_creds.token}", "Content-Type": "a
 
 resp = requests.get(
     f"https://sheets.googleapis.com/v4/spreadsheets/{SPREADSHEET_ID}?fields=sheets.properties",
-    headers=auth_headers, timeout=15,
+    headers=auth_headers, timeout=45,
 )
 sheet_id_map = {s["properties"]["title"]: s["properties"]["sheetId"] for s in resp.json()["sheets"]}
 
-accounts = list(CONFIG.keys())
+accounts = list(INITIAL_LIMITS.keys())
 
 for acc in accounts:
     sid = sheet_id_map.get(acc)
@@ -196,8 +295,8 @@ for acc in accounts:
         log(f"  {acc}: 无Sheet，跳过")
         continue
     
-    # 读取当前表格
-    r = sheets_get(SPREADSHEET_ID, acc, "A1:AZ", auth_headers)
+    # 读取当前表格 (读足够宽，超过52列，避免漏读今天已存在列导致重复追加)
+    r = sheets_get(SPREADSHEET_ID, acc, "A1:GC", auth_headers)
     vals = r.json().get("values", [])
     header = vals[0] if vals else []
     
@@ -220,8 +319,8 @@ for acc in accounts:
                 old_v = int(float(row[play_col])) if play_col < len(row) and row[play_col] else -1
                 old_l = int(float(row[like_col])) if like_col < len(row) and row[like_col] else -1
                 if old_v != v or old_l != lk:
-                    p_letter = chr(65 + play_col) if play_col < 26 else "A" + chr(65 + play_col - 26)
-                    l_letter = chr(65 + like_col) if like_col < 26 else "A" + chr(65 + like_col - 26)
+                    p_letter = col_letter(play_col)
+                    l_letter = col_letter(like_col)
                     updates.append({"range": f"'{acc}'!{p_letter}{row_idx+1}", "values": [[str(v)]]})
                     updates.append({"range": f"'{acc}'!{l_letter}{row_idx+1}", "values": [[str(lk)]]})
         
@@ -245,7 +344,7 @@ for acc in accounts:
         
         if new_rows:
             new_start = len(vals) + 1
-            ec = chr(64 + len(header)) if len(header) <= 26 else "A" + chr(64 + len(header) - 26)
+            ec = col_letter(len(header) - 1)
             sheets_put(SPREADSHEET_ID, acc, f"A{new_start}:{ec}{new_start + len(new_rows) - 1}", new_rows, auth_headers)
         
         log(f"  {acc}: 更新{len(updates)//2}条, 新增{len(new_rows)}条")
@@ -278,7 +377,7 @@ for acc in accounts:
         if new_col_count > 26:
             expand_grid(SPREADSHEET_ID, sid, new_col_count + 5, auth_headers)
         
-        ec = chr(64 + new_col_count) if new_col_count <= 26 else "A" + chr(64 + new_col_count - 26)
+        ec = col_letter(new_col_count - 1)
         result = sheets_put(SPREADSHEET_ID, acc, f"A1:{ec}{len(new_rows)}", new_rows, auth_headers)
         status = "✅" if result.status_code == 200 else f"⚠️{result.status_code}"
         log(f"  {acc}: {status} 追加列→{new_col_count}列, {len(new_rows)}行")
@@ -286,6 +385,76 @@ for acc in accounts:
     time.sleep(0.5)
 
 log("✅ Sheets写入完成")
+
+
+# ========== 数据完整性校验（2026-08-11 新增，防止cron"ok"但写入失败/缺数据） ==========
+log("\n🔍 数据完整性校验...")
+def ensure_int(v):
+    try: return int(float(v))
+    except: return 0
+
+validate_issues = []
+for acc in accounts:
+    sid = sheet_id_map.get(acc)
+    if sid is None:
+        continue
+    try:
+        r = sheets_get(SPREADSHEET_ID, acc, "A1:GC", auth_headers)
+        vals = r.json().get("values", [])
+        if not vals:
+            validate_issues.append(f"⚠️ {acc}: 表格无数据")
+            continue
+        header = vals[0]
+        play_col = next((i for i, h in enumerate(header) if today in h and "播放" in h), None)
+        like_col = next((i for i, h in enumerate(header) if today in h and "点赞" in h), None)
+        prev_play = next((i for i, h in enumerate(header)
+                          if (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d") in h and "播放" in h), None)
+
+        if play_col is None:
+            validate_issues.append(f"❌ {acc}: 今天({today})写入的播放列未找到！")
+            continue
+
+        # 数据行（A列有ID）
+        data_rows = [row for row in vals[1:] if row and row[0].strip()]
+        total_rows = len(data_rows)
+
+        # 1) 今天列的有值行数 vs 采集到的 reel 数
+        today_rows = sum(1 for row in data_rows if play_col < len(row) and str(row[play_col]).strip())
+        scraped = len(all_data.get(acc, {}).get("reels", []))
+        if today_rows < scraped * 0.9:
+            validate_issues.append(f"⚠️ {acc}: 今天写入{scraped}条应写, 但表格只有{today_rows}行有值")
+
+        # 2) 昨天列缺失导致的对比预警
+        if prev_play is None:
+            validate_issues.append(f"🟡 {acc}: 缺前一天({(datetime.now()-timedelta(days=1)).strftime('%Y-%m-%d')})列, 无法做涨幅对比")
+            continue
+
+        # 3) 播放量合理性：今天 vs 昨天（只应增长）
+        drops = 0; rises = 0; drop_rows = []
+        for row in data_rows:
+            pv = ensure_int(row[prev_play]) if prev_play < len(row) else 0
+            cv = ensure_int(row[play_col]) if play_col < len(row) else 0
+            if pv > 0 and cv < pv:
+                drops += 1
+                if len(drop_rows) < 3:
+                    drop_rows.append(f"{row[0].strip()}:{pv}→{cv}")
+            elif cv > pv:
+                rises += 1
+        if drops > 0 and drops >= total_rows * 0.9:
+            validate_issues.append(f"⚠️ {acc}: 播放量全线下降({drops}/{total_rows}) — 疑似IG清洗/删帖, 非脚本问题")
+        elif drops > total_rows * 0.3:
+            validate_issues.append(f"🟡 {acc}: {drops}条播放量下降({drops}/{total_rows}), 例:{drop_rows}")
+
+        log(f"  {acc}: 今天列{today_rows}行, 较昨日↑{rises} ↓{drops}")
+    except Exception as e:
+        validate_issues.append(f"❌ {acc}: 校验异常 {e!r}")
+
+if validate_issues:
+    log("⚠️ 校验发现问题 (" + str(len(validate_issues)) + "条):")
+    for iss in validate_issues:
+        log("    " + iss)
+else:
+    log("✅ 数据完整性校验通过：所有账号今天数据已完整写入且播放量合理")
 
 
 # ========== 第三步：涨幅标记 ==========
@@ -296,7 +465,7 @@ for acc in accounts:
     if sid is None:
         continue
     
-    r = sheets_get(SPREADSHEET_ID, acc, "A1:AZ", auth_headers)
+    r = sheets_get(SPREADSHEET_ID, acc, "A1:GC", auth_headers)
     vals = r.json().get("values", [])
     if not vals:
         continue

@@ -14,6 +14,23 @@ Use this skill when you need to:
 - Parse VMess/VLESS share links into Xray JSON config
 - Diagnose and fix proxy connectivity issues systematically
 
+## ⚠️ 关键坑：每个节点有自己的 uuid/pbk/sid，绝不能复用
+
+digitaldashcloud 机场订阅里的 **139 个节点每个都有独立的 uuid、publicKey(pbk)、shortId(sid)**。写 xray 配置时**必须从订阅里精确提取该节点自己的参数**，绝对不能用当前 `config.json` 里已有节点的 uuid 去套新节点——这会全部连接失败（HTTP 000）。
+
+**正确提取**（vless:// 链接）：
+```python
+u = urllib.parse.urlparse(link)
+# uuid = u.username
+# pbk/sid/sni/fp 都在 query 里
+```
+
+**2026-08-01 教训**：监控脚本 `hermes-monitor.py` 的 `reload_xray()` 写死用旧 uuid，把所有香港/日本/新加坡节点"切换"成同一个错误 uuid，导致全部失效、连 google 都连不上。修复：`fetch_nodes()` 提取 `parsed.username` 为 uuid，`reload_xray` 用 `new_node.get("uuid") or uuid`。
+
+**2026-08-01 节点情况**：香港/日本/新加坡节点全挂不可用，但订阅首页 meta 节点 `48898.cdn.digitaldashcloud.com:50999`（TCP 可达）工作正常，sni=`a0.awsstatic.com`。当全部区域节点失败时，优先测订阅里 title 为"剩余流量"的 cdn meta 节点。
+
+**2026-08-01 晚 - IG监控节点修复（重要）**：meta节点(48898)虽能连Google/Youtube，但对**Instagram和Telegram返回SSL EOF / HTTP 000**（被阻断）。须用**venv python**(`/root/.hermes/hermes-agent/venv/bin/python`)测真实requests连通性，而不是curl（curl测IG总000误判）。经系统测试，**lite-新加坡01节点 `63369.cdn.digitaldashcloud.com:5414`**对IG稳定（5/5次200）且Sheets API可达(403=SSL正常),**成为IG监控/GSheets写入的新主力节点**。注意香港节点对IG时好时坏（间歇性SSL重置），会致cron监控中断。节点测试脚本：用venv python跑requests逐节点验证IG homepage 200。
+
 ## Node Pool Architecture
 
 Instead of managing one node at a time, maintain a **priority-ordered pool** of nodes. When the active node fails, rotate to the next one automatically.
@@ -145,6 +162,24 @@ Map to Xray outbound:
   }
 }
 ```
+
+## 节点池过期 → 回退到机场订阅自动切换
+
+当节点池里的所有节点都失效时（首次出现此情况），不再找用户要新节点——直接从机场订阅拉取最新节点列表按区域测试。
+
+**机场订阅URL**（从记忆或用户历史获取）：
+```
+http://8.138.113.193:65535/ssone/dfc2a792724726a2695863cc6cb368d4
+```
+
+流程：
+1. `curl --noproxy '*'` 直连拉取订阅（国内机场IP，走代理反而拉不到）
+2. Base64解码（注意padding修正）
+3. 解析所有vless://链接，提取addr/port/uuid/pbk/sni/sid/fp/flow/spx
+4. 按区域顺序测试：香港lite → 香港pro → 日本 → 新加坡 → 美国
+5. 挑第一个能用的写入config.json，重启xray
+6. 启动TG gateway（记得设代理环境变量）
+7. 更新记忆里的节点池记录
 
 ## Node Rotation Procedure
 
