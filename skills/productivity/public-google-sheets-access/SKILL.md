@@ -401,6 +401,33 @@ requests.post(
 
 **警告**：`spreadsheet.properties.sheets[].properties.sheetId` 和 URL `?gid=` 的数字不一定是同一个！新建Sheet尤其如此。**每次发起颜色操作前必须从API获取sheetId，不要缓存。**
 
+---
+
+## Google Docs（文档，非表格）读取限制
+
+**Service Account 不能直接读 Google Doc**，即使 Sheets 读写都正常。2026-09-24 实测（项目 `psychic-timing-475113-f6`，账号 `sheets-agent-133@...`）：
+
+| 尝试 | 结果 |
+|------|------|
+| 匿名导出 `docs.google.com/document/d/{ID}/export?format=txt` | **401**（文档未公开） |
+| 带 SA token 导出 | **403**（未共享给 SA） |
+| Drive API `files/{ID}/permissions` | **403** — 项目未启用 Drive API |
+| Docs API `documents/{ID}` | **403** — 项目未启用 Docs API |
+
+**根因两条，缺一即失败**：① 文档没共享给 SA 邮箱 ② GCP 项目里 **Docs API（docs.googleapis.com）和 Drive API（drive.googleapis.com）都没启用**。
+
+**注意**：Sheets 走得通是因为 Sheets API 已启用 + 表已共享；Docs 是独立的 API 和独立的共享关系，不要假设"能读表就能读文档"。
+
+### 解法优先顺序
+
+1. **最快（推荐）**：让用户自己打开文档 → `⋮` → 下载 → **Microsoft Word (.docx)** 或 **纯文本 (.txt)** → 文件直接发给 agent。无需改任何权限。
+2. **次快**：文档内容全选复制，粘贴到聊天里发过来。适合文档不长。
+3. **一劳永逸**：用户手动做两件事——
+   - 文档 → 分享 → 添加 SA 邮箱，给「查看者」
+   - 去 `console.cloud.google.com/apis/library/docs.googleapis.com?project={PROJECT_ID}` 和 `.../drive.googleapis.com?project={PROJECT_ID}` 各点一次「启用」（30 秒）
+
+**SA 无权启用自己项目的 API**，第 3 步必须用户手动点，agent 做不了。不要在这上面反复重试浪费轮次——测两次失败就直接把上面三个选项摆给用户。
+
 ### 排查指南
 
 | 问题 | 原因 | 解决 |

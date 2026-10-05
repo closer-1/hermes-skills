@@ -55,9 +55,50 @@ result = r.stdout.decode().strip()
 3. **挑前5个测试** → 找到一个可用就停，不用全测
 4. 香港lite系列是首选（延迟最低，TG连接最稳），其次是日本
 
-## Gateway冲突处理
+版本记录：2026-09-06 新增\"订阅token失效时用磁盘备用节点config回退\"策略。
 
-`pkill -f "gateway run"` 在CLI模式下**极度危险** — 它可能会杀掉当前对话进程。症状：
+## 场景A：订阅token也失效了（/ssone/TOKEN 返回403 "token is error"）
+
+2026-09-06实践发现：当机场订阅 token 被重置后（返回 `{"status":"fail","message":"token is error"}`，HTTP 403），既不能拉新节点，也不能只靠记忆。**此时还有一个被忽略的节点来源：磁盘上的备份配置文件**。
+
+### 应对策略（当订阅拉不到时）
+
+1. `curl --proxy` ↣ api.telegram.org → 000，确认当前节点挂
+2. 测所有记忆里的订阅URL token → 全 403「token is error」→ **订阅被机场重置**
+3. **搜 `/usr/local/etc/xray/` 下的备份config**，它们是现成的可用节点参数来源
+4. 逐个用**独立临时端口**起临时xray测连通性（勿碰主10809），切到第一个可用的 → 恢复
+5. 若连备份都没有可用节点，才是真正需要向用户要新订阅链接的时候
+
+**关键教训**：订阅URL/记忆节点 source 都不是唯一的。服务器本地可能有 `/usr/local/etc/xray/config.json.bak`、`config_backup_vmess.json` 等留存的**其他节点/旧节点config**，可能是 vmess格式（ws/tls/none都有），README里常用模板只教了vless+reality，**别漏了vmess备份节点**。
+
+### 怎么从备份文件挖候选节点
+
+```bash
+ls -la /usr/local/etc/xray/   # 找 *.bak / config_backup_* 
+python3 -m json.tool /usr/local/etc/xray/config.json.bak | grep -iE '"address"|"port"|serverName|"id"|protocol'
+```
+
+把每个 backup 里的 outbounds[0] 结构读懂（协议vless/vmess、ws/tls/reality、uuid、host）。
+
+### 用临时端口起独立xray测节点（不碰主实例，生产无损）
+
+不要直接改 `/usr/local/etc/xray/config.json` 去试错（会中断线上的10809代理）。正确做法：**写一个独立临时config，inbound端口换成10998/10999孤僻端口，起一个临时xray进程，测通了再切主config**。
+
+```python
+# 用venv python(3.11)跑，系统py3.6没有capture_output!
+import json, subprocess, time, signal
+
+def test_node(name, outbound, http_port=10999, socks_port=10998):
+    cfg = {"inbounds":[{f"port": socks_port, "listen":"127.0.0.1","protocol":"socks","settings":{"udp":True}},
+                       {f"port": http_port,"listen":"127.0.0.1","protocol":"http","settings":{}}],
+           "outbounds":[outbound, {"protocol":"freedom","tag":"direct"}]}
+    json.dump(cfg, open(f"/tmp/try_{name}.json","w"), indent=2)
+    p = subprocess.Popen(["/usr/local/bin/xray","run","-config",f"/tmp/try_{name}.json"])
+    time.sleep(2.5)
+    for target in ["https://api.telegram.org","https://www.google.com"]:
+        r = subprocess.run(["curl","-s","--connect-timeout","7",
+
+
 - terminal返回exit 130（SIGINT）
 - 后续所有terminal命令都报"Command interrupted"
 - 需要等待当前对话进程恢复或重新连接
@@ -71,6 +112,50 @@ kill PID  # 比pkill安全
 # 或者用pkill但加限定
 pkill -f "hermes_cli.main gateway"
 ```
+
+## 🔴 Xray 26.x 移除了 `allowInsecure` —— 测 trojan/vless-TLS 节点会全部失败（2026-09-29 实测）
+
+**症状**：用 Clash 订阅里的 trojan 节点转成 Xray outbound 测连通性，**8 个候选全部连不上**，
+`curl --proxy` 一律 `HTTP 000`，连一个都通不了。看起来像"节点全挂"，其实不是。
+
+**真实报错**（`xray run -test` 才看得到）：
+
+```
+Failed to build TLS config. > common/errors: The feature "allowInsecure" has been removed
+and migrated to "pinnedPeerCertSha256". Please update your config(s) according to release note.
+```
+
+**根因**：Clash 订阅的 `skip-cert-verify: true` → 转 Xray 要写 `allowInsecure: true`，
+但**Xray 26.x 已删除该字段**，配置直接构建失败（进程起不来，curl 只看到 000，极易误判成节点挂了）。
+
+**解法：用机器上留存的旧版二进制测**（本机 `Xray 25.3.6` 仍支持）：
+
+```bash
+/usr/local/bin/xray version                      # Xray 26.3.27 —— 不支持 allowInsecure
+/root/.hermes/bin/xray2536/xray version          # Xray 25.3.6  —— 支持 ✅
+
+# 测节点时改用旧二进制
+/root/.hermes/bin/xray2536/xray run -config /tmp/try.json
+```
+
+| 版本 | `allowInsecure` |
+|:--|:--|
+| Xray 25.3.6 | ✅ 支持 |
+| Xray 26.x | ❌ 已移除，配置构建期就失败 |
+
+**验证结果对比（同一节点 `207.246.97.36:33051`）**：
+- 新 xray + 去掉 `allowInsecure` → `HTTP 000`（证书校验不过）
+- 旧 xray + `allowInsecure: true` → ✅ 通，出口 `207.246.97.36` 洛杉矶
+
+⚠️ 生产部署要换 trojan/TLS 节点时，要么换回旧二进制，要么改用 `pinnedPeerCertSha256`。
+
+## ⚠️ 临时实例端口别写错（同次实测的第二个坑）
+
+临时 config 里 socks 开 `10998`、http 开 `10999`，但 curl 写 `--proxy http://127.0.0.1:10998`
+= 拿 HTTP 协议去连 SOCKS 端口 → **一律 000**。
+统一用 http 入站端口：`--proxy http://127.0.0.1:10999`（或 `socks5://127.0.0.1:10998`）。
+
+**这两个坑叠加起来，会让"节点全挂"的假象看起来非常可信。** 先 `xray run -test` 看配置能不能过，再谈连不通。
 
 ## 适用场景
 

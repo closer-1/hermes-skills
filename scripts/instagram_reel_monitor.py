@@ -5,7 +5,7 @@ Instagram Reels 全自动监控 + 写入Google Sheets + 涨幅标记
 
 v2.1 - Fixed: URL encoding for sheet ranges, grid expansion for columns > Z
 """
-import requests, json, os, time, sys, re
+import requests, json, os, time, sys, re, random
 from datetime import datetime, timedelta
 
 import urllib.parse
@@ -17,7 +17,8 @@ SPREADSHEET_ID = "1tl8y7GJemuH8nnzyKi5qZ_TjCOw0EY57FSszbV_RNsw"
 GCP_SA_FILE = "/root/.hermes/gcp-service-account.json"
 HISTORY_DIR = "/root/.hermes/data"
 
-# 已移除：purecraftcuir（号被找回）, nadaszcelt（无公开数据/已死）, bagmaster6688（号被找回）
+# 已移除：purecraftcuir（号被找回）, nadaszcelt（无公开数据/已死）
+# 注：bagmaster6688 早已重新加入监控（见下方 INITIAL_LIMITS），旧注释曾误写为"已移除"，2026-09-29 更正。
 
 # ===== 自动扩量机制（2026-08-01 新增）=====
 # 不再写死监控数。每个账号的监控条数存入状态文件 react_tracking_state.json，
@@ -30,7 +31,7 @@ SAFE_CAPS = {
     "hu975380": 200,
     "firenzeluxcraft": 150,
     "yikenwan": 420,       # 产品号，全量监控（实测373条）
-    "bagmaster6688": 260,  # 同行号，全量监控内容素材（实测198条）
+    "bagmaster6688": 400,  # 同行号，全量监控内容素材（A 方案下唯一账号，给足断档追平空间）
 }
 # 初始监控数：首次运行/状态缺失时的默认值（=该号实测应监控素材数）
 INITIAL_LIMITS = {
@@ -50,6 +51,16 @@ SKIP_HASH_ONLY = {
     "yikenwan": False,      # 产品号：直接监控全部，不过滤
     "bagmaster6688": True,  # 同行号：剔纯#tag(仅1条)，基本全量监控内容
 }
+
+# ===== 本次运行监控的账号（2026-09-29 用户选定 A 方案）=====
+# A 方案：只监控同行号 bagmaster6688。单号请求量约为原来的 1/5，最不易再触发 IG spam 节流。
+# 其余 4 个号的配置（INITIAL_LIMITS / SAFE_CAPS / SKIP_HASH_ONLY）全部保留未动。
+# 想恢复全量：把这行改成 list(INITIAL_LIMITS.keys()) 即可，无需改别处。
+ACTIVE_ACCOUNTS = ["bagmaster6688"]
+
+# 单号翻页超时放宽（断档 24 天，bagmaster6688 可能已长到 300+ 条 → 约 30+ 页）。
+# 多号运行时自动收紧回 120s，避免 5 个号累加超出 cron 的 300s 脚本时限。
+PAGE_TIMEOUT = 210 if len(ACTIVE_ACCOUNTS) == 1 else 120
 
 
 def is_hash_only_product(caption):
@@ -213,7 +224,8 @@ def fetch_reels(username, max_count=999, page_timeout=120):
         if not data.get("more_available"):
             break
         max_id = data.get("next_max_id")
-        time.sleep(0.2)
+        # 反滥用保护：每页间隔随机化，避免固定节奏被IG风控规律识别
+        time.sleep(random.uniform(0.4, 1.2))
     all_reels.sort(key=lambda r: r.get("taken_at", 0), reverse=True)
     return all_reels[:max_count]
 
@@ -225,12 +237,12 @@ log(f"📊 监控 {today}（自动扩量模式）")
 
 expanded_notice = []
 filtered_notice = []
-for username in INITIAL_LIMITS.keys():
+for username in ACTIVE_ACCOUNTS:
     # 当前应监控数 + 探测窗口（多抓若干条探测是否有新素材）
     current_monitor = state.get(username, INITIAL_LIMITS[username])
     # 探测窗口 = 当前数 + 涨幅探测余量(15条)，但不超过 SAFE_CAP 防超时
     fetch_cnt = min(current_monitor + 15, SAFE_CAPS.get(username, current_monitor + 15))
-    reels = fetch_reels(username, fetch_cnt)
+    reels = fetch_reels(username, fetch_cnt, page_timeout=PAGE_TIMEOUT)
     if not reels:
         log(f"  {username}: ❌ 无数据")
         continue
@@ -254,6 +266,8 @@ for username in INITIAL_LIMITS.keys():
     tv = sum(r["views"] for r in truncated)
     tl = sum(r.get("like_count", 0) for r in truncated)
     log(f"  {username}: {len(truncated)}条 ▶{tv:,} ♥{tl}")
+    # 反滥用保护：账号间随机间隔2~6秒，模拟人工查阅节奏，降低单次全量轮询的机器特征
+    time.sleep(random.uniform(2, 6))
 
 if filtered_notice:
     log("  🚫 产品素材过滤: " + "; ".join(filtered_notice))
@@ -287,7 +301,7 @@ resp = requests.get(
 )
 sheet_id_map = {s["properties"]["title"]: s["properties"]["sheetId"] for s in resp.json()["sheets"]}
 
-accounts = list(INITIAL_LIMITS.keys())
+accounts = list(ACTIVE_ACCOUNTS)
 
 for acc in accounts:
     sid = sheet_id_map.get(acc)

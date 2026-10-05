@@ -208,6 +208,43 @@ Facebook Ad Library 完全动态渲染，尝试以下方法：
 
 3. **产品价格带** → 从网站商品页推断消费力
 
+## 附：按关键词批量"找同行"（2026-10 实测，比浏览器翻快得多）
+
+当任务是"通过 IG 找某赛道的同行账号"（而非分析指定账号）时，直接打 IG 内部 topsearch API：
+
+```bash
+CSRF=$(python3 -c "import json;print(json.load(open('instagram_cookies.json'))['csrftoken'])")
+UA="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+curl -s -m 20 --proxy http://127.0.0.1:10809 -A "$UA" \
+  -H "Cookie: csrftoken=$CSRF; sessionid=$SESSION; ds_user_id=$DS" \
+  -H "X-CSRFToken: $CSRF" -H "X-IG-App-ID: 936619743392459" \
+  "https://www.instagram.com/web/search/topsearch/?context=blended&query=<关键词>&count=20"
+```
+返回 `users[].user`（username / full_name / pk，**不含粉丝数**）。多关键词 × 去重 = 候选池。
+**关键词要用赛道的"变现词"**（`AI变现`/`AI副业`/`ai side hustle`/`ai automation`）；单用 `AI` 会混入大量明星噪声。
+
+**粉丝数 → OG meta（唯一稳定可用）**：
+```bash
+curl -s -m 12 --proxy http://127.0.0.1:10809 -A "$UA" -H "Cookie: $COOK" "https://www.instagram.com/<username>/" \
+ | grep -oE 'og:description" content="[^"]+"'
+# → "34K Followers, 142 Following, 16 Posts - See Instagram photos and videos from XXX (@xxx)"
+```
+**批量拉取必须并行**（串行 45 个账号会超 60s 被 kill）：`xargs -a accs.txt -P 8 -I{} ./fetch_og.sh {}`
+
+### 踩过的坑（别重复试）
+| 端点 | 结果 |
+|---|---|
+| `www.instagram.com/api/v1/users/web_profile_info/?username=` | ❌ 404 / **429** 限流 |
+| `i.instagram.com/api/v1/users/{pk}/info/` | ❌ 403 |
+| `www.instagram.com/api/v1/users/{pk}/info/` | ❌ 空 |
+| profile 页 HTML 正则 `"biography":` | ❌ **匹配到别处 JSON**，多账号返回同一值（实测全返回 "H-Lab"）→ 不可信 |
+
+→ **bio/外链拿不到就退到 OG meta 拿粉丝数排序；真要 bio 就开浏览器渲染。**
+
+### 判读：粉丝数会骗人（本身即情报）
+实测 `AI变现/AI副业` 中文关键词 → 账号**全是 0–84 粉僵尸号**；英文盘同赛道有 3万+ 粉真号。
+**某赛道在 IG 上"全是小号" = 该赛道靠 FB投放+私域、不靠 IG 内容**，不是"没竞品"。反过来，IG 上有量的赛道才是"内容+投放"双轮。
+
 ## 常见陷阱与注意事项
 
 1. **Instagram 反爬限制**：不登录无法获取帖子具体内容和评论。Bio 也需要浏览器+JS才能获取完整文本（wget 只能拿到 og:description）。即使使用浏览器，Instagram 也经常返回空页面（anti-bot），此时需要转而从 YouTube/网站等其他渠道补充信息

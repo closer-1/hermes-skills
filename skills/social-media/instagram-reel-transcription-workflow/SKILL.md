@@ -122,7 +122,51 @@ Key facts (verified 2026-08):
 - `post.owner_username` + `post.caption` = owner + title, useful for quick triage before full transcribe.
 - Then extract audio + transcribe (see next sections).
 
+#### ⚠️ 429 陷阱：取 owner_profile 会把 mp4 下载一起卡死（2026-09 实测，必读）
+
+**症状**：脚本里 `Post.from_shortcode()` 拿到 metadata（`video_play_count`/`likes`/`caption` 全部正常打印）后，紧接着访问 `p.owner_profile`（想拿 followers）→ 触发
+```
+JSON Query to api/v1/users/web_profile_info/  →  HTTP 429 Too Many Requests
+The request will be retried in 666 seconds, at 06:25.
+```
+instaloader 进入 **自动重试循环**（内含 `time.sleep(666)`）。因为它排在 `L.download_post()` **之前**，**视频永远不会被下载**，而且外层 `timeout` 也没用——进程只是安静地睡着。实测第一次跑 60s 超时、第二次跑到 ~5min 才 man 看出是"在等待重试"。
+
+**根因**：`owner_profile` 打的是 `api/v1/users/web_profile_info/`，这正是本 skill 已知的 **最易 429 的端点**（见 `instagram-reel-monitoring-2026` 的端点对比表：❌ 429）。而 `Post.from_shortcode()` 和 `download_post()` 走的是另一条路径，本身没问题。
+
+**修复（两条同时做）**：
+1. **拆成两个脚本**：`meta.py`（只取 post 字段，不碰 owner_profile）+ `dl_only.py`（只下载）。任何一个被限流，另一个照样出活。
+2. **下载脚本里彻底不出现 `owner_profile`**：
+```python
+p = instaloader.Post.from_shortcode(L.context, "SHORTCODE")
+print("owner:", p.owner_username, "plays:", p.video_play_count)   # 这些字段 Post 自带，无需 owner_profile
+L.download_post(p, target='.')
+```
+   `owner_username` 在 `Post` 对象上直接有，**拿 followers 才需要 owner_profile**——而粉丝数对单条视频的爆点分析并非必需，直接放弃它。
+
+**判断技巧**：instaloader 卡住不动、日志停在 "The request will be retried in NNN seconds" 时，**别加大 timeout，那是白等**（默认 666s）。直接 kill 掉重写脚本，绕开触发限流的那个调用。
+
+**如果确实需要粉丝数/同账号其他帖子基线**：等 429 冷却（日志会给出具体时刻）再单独跑一个 profile 脚本，**且与视频下载分开**。或者用 `instagram-reel-monitoring-2026` 里的 `feed/user/{username}/username/` 端点（移动UA+cookie），那条路不触发 web_profile_info 限流。
+
 ### 2. Audio Extraction
+
+#### ⚠️ 账号级数据（粉丝数/历史视频播放量）拿不到 —— 2026-09 实测
+只要涉及 **Profile 对象**（粉丝数、历史帖子列表），instaloader 全线受阻：
+- `Profile.from_username()` → 走 `api/v1/users/web_profile_info/` → **429 Too Many Requests**，冷却窗口 **≥10 分钟**（报错里会写 "will be retried in 666 seconds, at HH:MM"，按给的时间重试才有效，中途重试仍 429）。**绝不要并行跑多个 instaloader 实例**，会加重限流。
+- `Profile.from_id(context, user_id)` → `LoginRequiredException`（无 cookie 时直接跳到登录页）
+- **换出口 IP 也无效 —— 这不是 IP 限流，是端点被关**（2026-09 逐一实测）：换 st1 直连 → **401**；换用户自有节点的 SOCKS5 出口（st3 `socks5h://user:pass@142.111.135.20:19080`）→ 仍 **429**。等 10 分钟冷却后重试 → 仍 **429**。结论：`web_profile_info` 对未登录请求一律 429，**等多久都没用**。
+- `i.instagram.com/api/v1/feed/user/{id}/` → 401 `{"require_login":true}`
+- 镜像站 `imginn.com` → 403；`picuki.com` → 连不上
+- 抓 `https://www.instagram.com/reel/{sc}/` HTML（走代理，HTTP 200 / 637KB）→ **纯 JS 空壳**，grep 不到 `shortcode`/`username`/`play_count` 任何字段
+- 直连（不挂代理）→ `HTTP=000`，连接被墙
+
+**别在这些死路上反复试**。需要账号基线（粉丝数/历史播放量）只有两条路：① 让用户自己看 App 报数（最快，0 成本）；② 用已登录 cookie（有账号关联风险）。
+
+**结论：单条 Reel 的数据（`Post.from_shortcode`：播放量/赞/评论/caption/作者）无 cookie 可拿，但"这个号其他视频多少播放量"这种基线数据，未登录拿不到。**
+需要基线时，要么让用户自己看 App 报数（最快），要么用已登录 cookie（有账号关联风险，见 `instagram-cookie-injection-workflow`）。
+
+**`video_play_count` 拿到的是播放量**，配合 `likes`/`comments` 可算互动率 —— 拆解"是否真爆"时必须先有基线，别单看绝对值下结论。
+
+### 2b. Audio Extraction
 
 ```bash
 # Extract audio from video using ffmpeg

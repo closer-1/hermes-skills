@@ -249,6 +249,44 @@ From our experience with Veryfb.com:
 4. **Successful Access Method**: Archive.org snapshots
 5. **Extracted Content**: Forum discussions about BM creation, ad targeting, regional strategies
 
+### 🔴 2026-09-29 实测更新：veryfb 已经**没有任何**自动化通路能拿到帖子内容
+
+| 尝试 | 结果 |
+|:--|:--|
+| 直连 `www.veryfb.com` / `club.veryfb.com` / `/api/*` | 一律 `403` + `Just a moment...` |
+| 浏览器 `browser_navigate` + 等待 12s | **卡死在 CF 挑战页不动**（Ray ID 不变，headless 被识别） |
+| **换出口 IP**：改走美国洛杉矶节点（`207.246.97.36`） | 照样 `403` + CF 挑战 ⇒ **换 IP 无用**，CF 对数据中心 IP 一视同仁 |
+| `curl_cffi` TLS 指纹伪装 | 未测（pip 装不上，超时）——可作最后一招 |
+| Wayback 首页快照 | ✅ 有（最新 `20260911145503`，很新） |
+| Wayback **帖子详情页** `/d/*` | ❌ **一条都没有**。`club.veryfb.com` 只存了首页，`/d/49398` 无快照 |
+| Wayback 的 `/api/posts` 老响应（47 个） | 全是 2023-24 年的杂评论（抓到 81 条正文），**搜"中东/千展/CPM/F牌"命中 0** |
+| `archive.today` | 无快照 |
+| 搜索引擎（DDG/Bing） | DDG 出验证码、Bing 返回空结果 |
+
+⚠️ **wayback 会 429 限流**：连拉 47 个 URL 后大批 `429`，必须放慢（每个间隔 ≥5s）或分批。
+
+### 站点结构（下次别再找错地方）
+
+| 域名 | 角色 |
+|:--|:--|
+| `www.veryfb.com` | 知识库/落地页，有带 AI 生成标题的**精选帖列表**（指向 club 的 `/d/<id>`） |
+| `club.veryfb.com` | **真正的论坛**（Flarum 架构，URL 形如 `/d/<id>` `/t/<tag>` `/u/<user>`） |
+| `2fa.veryfb.com` | 2FA 工具页 |
+| `veryfb.com/api/posts?filter[...]` | Flarum JSON:API（已被 CF 挡，但 **wayback 存过历史响应**） |
+
+### ✅ 唯一可行的办法：让用户自己取
+
+CF 硬防护 + 帖子未归档 = 自动化无解。**别再耗时间试绕过**，直接给用户两条路：
+
+1. **让用户把帖子内容复制粘贴给你**（最省事；他没账号的话注册一个）
+2. **让用户提供登录后的浏览器 cookies**（比 IG 的风险低得多，论坛不涉及账号关联封禁）
+
+**⚠️ 报告纪律**：拿不到数据时**明确说"拿不到"**，不要用行业常识编一个"中东千展大约 X"的数字。
+用户可能拿这个数字去做投放决策（见 skill `information-sourcing-transparency`）。
+
+**可交付的中间价值**：wayback 首页快照里的**帖子标题列表**本身有用 ——
+它能告诉用户"论坛里确实有这个主题的帖子、帖子 ID 是多少"，用户拿着 ID 自己进去看即可。
+
 ## Ethical Considerations
 
 1. **Respect robots.txt**: Always check and respect the site's directives

@@ -435,6 +435,60 @@ systemctl --user disable hermes-gateway
 ps aux | grep -E "(gateway|telegram)" | grep -v grep
 ```
 
+### Issue 9b: 网关"已连接"但消息无回复 —— LLM provider key 失效（2026-09-21 实战）
+**症状（与网络故障的关键区别）**：
+- `gateway_state.json` 里 `telegram.state = "connected"`，`systemctl is-active` = active
+- 出站 Telegram API 完全正常：`curl -x http://127.0.0.1:10809 https://api.telegram.org/` → HTTP 302 (约 0.8s)；`send_message` 能发出消息（拿到 message_id）
+- 但用户在 TG 发消息后**长则 1-10 分钟无回复，或直接不回**
+- journalctl 里出现 `Provider: custom/deepseek Model: xxx` + `HTTP 401 Authentication Fails, Your api key: ****xxxx is invalid`
+
+**根因**：不是 Telegram 链路问题，而是网关调用 LLM 的 key 失效。容易漏掉的坑：
+1. Telegram 会话用的模型/provider 会**从 `.env` 读 key**（如 `DEEPSEEK_API_KEY`），而不是 `config.yaml` 里 `model.api_key`；两把 key 可能一把有效一把已废。
+2. `config.yaml` 里残留的第三方中转 provider（如 `gemini-proxy.*.workers.dev`）会 403 Cloudflare `error code 1010` 或 401，导致每次调用先超时 90-570s 再报错。
+3. 改完 config.yaml/.env 后，**运行中的 gateway 不会自动生效陈旧配置**，必须 restart。
+
+**排查（一次跑完，直接定位是哪把 key 挂了）**：
+```bash
+cd /root/.hermes && python3 - <<'EOF'
+import yaml, json, re, urllib.request
+cfg = yaml.safe_load(open('config.yaml'))
+keys = {'config.model.api_key': cfg['model'].get('api_key','')}
+for p in cfg.get('custom_providers', []):
+    keys['prov:'+p['name'][:20]] = p['api_key']
+env = open('.env').read()
+for m in re.finditer(r'^([A-Z_]*API_KEY)=(\S+)', env, re.M):
+    keys['env:'+m.group(1)] = m.group(2)
+groups={}
+for n,k in keys.items():
+    if isinstance(k,str) and k: groups.setdefault(k,[]).append(n)
+for k,names in groups.items():
+    body=json.dumps({"model":"deepseek-chat","messages":[{"role":"user","content":"hi"}],"max_tokens":3}).encode()
+    req=urllib.request.Request('https://api.deepseek.com/v1/chat/completions', data=body,
+        headers={"Authorization":"Bearer "+k,"Content-Type":"application/json"})
+    try:
+        urllib.request.urlopen(req,timeout=20); print('OK  ',names[0],f"...{k[-6:]}")
+    except Exception as e:
+        print('FAIL',names[0],f"...{k[-6:]}",getattr(e,'code',''))
+EOF
+```
+（注意：拿 Google/OpenAI 的 key 打 deepseek 端点必然 401 — 只看**该 key 对应 provider 自己的端点**的结果，别误判。）
+
+**修复**：把 `.env` 里失效的 `<X>_API_KEY` 换成 config.yaml 里已验证可用的那把，然后 restart：
+```bash
+cd /root/.hermes && cp -a .env .env.bak_$(date +%Y%m%d_%H%M%S)
+# 用 python 原地替换，避免 sed 破坏格式 / 打印密钥
+python3 - <<'EOF'
+import yaml, re
+good = yaml.safe_load(open('config.yaml'))['model']['api_key']
+s = open('.env').read()
+open('.env','w').write(re.sub(r'^DEEPSEEK_API_KEY=.*$', 'DEEPSEEK_API_KEY='+good, s, flags=re.M))
+EOF
+systemctl restart hermes-gateway && sleep 15
+systemctl is-active hermes-gateway
+journalctl -u hermes-gateway --no-pager --since "-3 min" | grep -E "401|403|ERROR"   # 空 = 修好
+```
+**验证**：`send_message` 发一条测试 TG 消息（验出站），再让用户回一条消息（验 agent 回复链路）。旧 PID 的历史报错仍会留在 journal 里，只认**重启后新 PID** 的日志。
+
 ### Issue 9: Complete Reset Procedure
 
 When all else fails:

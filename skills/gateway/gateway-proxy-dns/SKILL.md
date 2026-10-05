@@ -116,3 +116,61 @@ curl -s --resolve api.telegram.org:443:149.154.167.220 --proxy socks5://127.0.0.
 | Gateway+代理 | 设 `TELEGRAM_PROXY=socks5://127.0.0.1:10808` + 装 `aiohttp-socks` |
 | 手动测试 | 用 `socks5h://` 跳过本地DNS |
 | 永久解决 | Gateway代码已内置SOCKS5+rdns=True |
+
+## 自写服务/脚本也中同一枪（2026-09-28 实测）
+
+Gateway 之外，**凡是在本机跑 Python 去连境外服务**（自建 web 服务发 TG 通知、cron 脚本、上传入口…）都会撞上同一个 DNS 污染，但报错长得完全不一样，很容易误判成"网络坏了"：
+
+| 现象 | 真实原因 |
+|:---|:---|
+| `URLError(OSError(101, 'Network is unreachable'))` | `getaddrinfo()` 返回了**伪造的 IPv6**（如 `2a03:2880:...`），Python 先试 v6 → 本机 v6 无路由 → ENETUNREACH |
+| 同一域名**直连时好时坏**（一会儿 200、一会儿挂 25s 超时） | 污染结果是随机的：有时撞上一个能通的 IP，有时是黑洞 |
+| `curl` 通但 Python 不通 | 两者解析/优选地址族的行为不同，**别用 curl 的结果否定 Python 的问题** |
+
+**定位方法**（一眼看穿）：
+
+```python
+import socket
+print([(a[0].name, a[4][0]) for a in socket.getaddrinfo('api.telegram.org', 443, proto=socket.IPPROTO_TCP)])
+```
+
+返回里出现 `AF_INET6 2a03:2880:...`（Meta/Facebook 段）或明显不属于目标的 IPv4（如 `174.37.243.85`）= **DNS 被污染**（真 Telegram API 是 `149.154.x.x`）。
+
+**通用修法（自写服务里就这么写）**：
+
+```python
+# 1) 强制只返回 IPv4，绕开"伪 v6 无路由 → ENETUNREACH"
+_orig = socket.getaddrinfo
+def _v4_first(host, port, family=0, type=0, proto=0, flags=0):
+    infos = _orig(host, port, family, type, proto, flags)
+    v4 = [i for i in infos if i[0] == socket.AF_INET]
+    return v4 or infos
+socket.getaddrinfo = _v4_first
+
+# 2) 发请求走代理优先，直连只作兜底（本机 Xray: http 10809 / socks 10808）
+opener = urllib.request.build_opener(
+    urllib.request.ProxyHandler({'http': 'http://127.0.0.1:10809',
+                                'https': 'http://127.0.0.1:10809'}))
+```
+
+重试顺序建议 **代理 → 代理 → 直连**，单次 `timeout` **压到 15s 内**（黑洞 IP 会一直挂到超时，直连放前面会让通知延迟几十秒）。
+
+## 证书信任的坑：`SSL_CERT_FILE` 会盖掉系统信任库
+
+本机 `SSL_CERT_FILE` 常被指向 venv 里的 **certifi/cacert.pem**（`.../site-packages/certifi/cacert.pem`）。
+后果：你 `update-ca-trust` / 往 `/etc/pki/ca-trust/source/anchors/` 放了自签 CA，
+**curl 和 Python 依旧报 `verify=20`（unable to get local issuer）**，看着像"证书没生效"。
+
+```bash
+env | grep -i SSL_CERT_FILE              # 先确认是不是被改了
+python3 -c "import ssl;print(ssl.get_default_verify_paths())"   # 看实际用的 cafile
+curl -V | head -2                        # 系统 curl 的 CA 路径
+grep -c "你的CA名" /etc/pki/tls/certs/ca-bundle.crt   # 系统库其实已含，只是没人用它
+```
+
+**解法**（任选）：
+
+- 把 CA 追加进实际生效的那个 bundle：`cat ca.crt >> "$SSL_CERT_FILE"`
+- 或调用时显式指定：`curl --cacert ...` / `ssl.create_default_context(cafile=...)`
+- 临时验证链路是否真的没问题：`openssl s_client -connect host:port -CAfile ca.crt | grep 'Verify return code'`（`0 (ok)` = 通）
+

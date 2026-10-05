@@ -1,0 +1,56 @@
+[main]	INFO	profile include tests: None
+[main]	INFO	profile exclude tests: None
+[main]	INFO	cli include tests: None
+[main]	INFO	cli exclude tests: None
+[main]	INFO	running on Python 3.11.15
+Run started:2026-09-27 19:54:39.680088+00:00
+
+Test results:
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: /root/.hermes/scripts/upload_server.py:669:24
+668	        # 明文侧：只做跳转
+669	        redir = Server(("0.0.0.0", http_port), H_REDIRECT)
+670	        threading.Thread(target=redir.serve_forever, kwargs={"poll_interval": 0.5},
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: /root/.hermes/scripts/upload_server.py:679:22
+678	        ctx.options |= getattr(ssl, "OP_NO_COMPRESSION", 0)
+679	        srv = Server(("0.0.0.0", TLS_PORT), H_TLS)
+680	        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+
+--------------------------------------------------
+>> Issue: [B104:hardcoded_bind_all_interfaces] Possible binding to all interfaces.
+   Severity: Medium   Confidence: Medium
+   CWE: CWE-605 (https://cwe.mitre.org/data/definitions/605.html)
+   More Info: https://bandit.readthedocs.io/en/1.9.4/plugins/b104_hardcoded_bind_all_interfaces.html
+   Location: /root/.hermes/scripts/upload_server.py:689:12
+688	          % (PORT, BASE, DEST, MAX // 1048576, MAX_CONN), flush=True)
+689	    Server(("0.0.0.0", PORT), H).serve_forever()
+690	
+
+--------------------------------------------------
+
+Code scanned:
+	Total lines of code: 597
+	Total lines skipped (#nosec): 0
+	Total potential issues skipped due to specifically being disabled (e.g., #nosec BXXX): 0
+
+Run metrics:
+	Total issues (by severity):
+		Undefined: 0
+		Low: 12
+		Medium: 3
+		High: 0
+	Total issues (by confidence):
+		Undefined: 0
+		Low: 0
+		Medium: 3
+		High: 12
+Files skipped (0):
