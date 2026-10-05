@@ -19,8 +19,55 @@ description: 把 Hermes 的 skills/scripts 增量备份到 GitHub 私有仓库�
 本地 `~/.hermes/skills/` 含大量 **Hermes bundled（框架内置）** skill（apple/, mlops/, creative/, gaming/, smart-home/, red-teaming/, plan, writing-plans 等），这些会随 hermes 更新重装、不该手动备份。
 
 用 `/root/.hermes/skills/.bundled_manifest` 区分（格式 `skill名:md5`，每行一个）。判断该备份的自研新 skill：
-- 路径在仓库里**不存在**，且 leaf 目录名**不在** bunded_manifest 里 → 是真自研新增，备份。
+- 路径在仓库里**不存在**，且 **SKILL.md frontmatter 的 `name:`** 不在 `.bundled_manifest` 里 → 是真自研新增，备份。
 - bundled 里的（claude-code、github-auth 等）即使本地新出现**跳过**。
+
+### ⚠️ 关键：必须用 SKILL.md 的 `name:` 过滤，**不能用目录名**（2026-10-05 实测踩坑）
+
+manifest 里的名字 **≠** skill 目录名，多处对不上，用目录名过滤会把 bundled skill 当"自研新增"全量倒进仓库：
+
+| skill 目录 | manifest 里的真名 |
+|---|---|
+| `mlops/models/audiocraft` | `audiocraft-audio-generation` |
+| `mlops/inference/gguf` | `gguf-quantization` |
+| `mlops/inference/vllm` | `serving-llms-vllm` |
+| `mlops/cloud/modal` | `modal-serverless-gpu` |
+| `mlops/models/segment-anything` | `segment-anything-model` |
+| `mlops/models/stable-diffusion` | `stable-diffusion-image-generation` |
+| `mlops/training/peft` | `peft-fine-tuning` |
+| `mlops/training/trl-fine-tuning` | `fine-tuning-with-trl` |
+| `mlops/evaluation/lm-evaluation-harness` | `evaluating-llms-harness` |
+
+**正确判据**：只认「含 `SKILL.md` 的目录」为 skill，读其 frontmatter `name:`，与 manifest 的**名字集合**比对：
+```python
+def fm_name(skdir):
+    for line in open(os.path.join(skdir,'SKILL.md'),encoding='utf-8',errors='ignore'):
+        if line.startswith('name:'): return line.split(':',1)[1].strip()
+    return None
+# bundled_set = manifest 里所有 `名字:md5` 的名字
+is_bundled = (fm_name(skdir) or skdir.split('/')[-1]) in bundled_set
+```
+另外：**分类级 `DESCRIPTION.md`（apple/、creative/、mlops/ 等）不是 skill**，只按「含 SKILL.md」筛目录即可自动排除。
+
+### ⚠️ 关键坑（2026-10 实测）：manifest 名 ≠ skill 目录名！
+
+很多 bundled skill 的 **frontmatter `name:` 与目录名不同**，manifest 的键用的是 frontmatter name。**只按目录名过滤会漏掉一大批 bundled，把它们误当自研备份进仓库**：
+
+| 目录名 | manifest/frontmatter 名 |
+|---|---|
+| `mlops/models/audiocraft` | `audiocraft-audio-generation` |
+| `mlops/cloud/modal` | `modal-serverless-gpu` |
+| `mlops/inference/gguf` | `gguf-quantization` |
+| `mlops/inference/vllm` | `serving-llms-vllm` |
+| `mlops/evaluation/lm-evaluation-harness` | `evaluating-llms-harness` |
+| `mlops/models/segment-anything` | `segment-anything-model` |
+| `mlops/models/stable-diffusion` | `stable-diffusion-image-generation` |
+| `mlops/training/peft` | `peft-fine-tuning` |
+| `mlops/training/trl-fine-tuning` | `fine-tuning-with-trl` |
+
+**正确做法**：对每个含 `SKILL.md` 的目录，读其 frontmatter `name:` 字段，拿它跟 manifest 的名字集合比对（manifest 的键 = frontmatter name）。这样 bundled 命中率才准。实测一次：目录名过滤放进去 9 个 bundled，改用 frontmatter name 后全部正确跳过（跳过数 57→66）。
+
+**另**：仓库里可能**已经**存在早期误备份进去的 bundled skill（本次看到 `github/github-auth`、`research/arxiv`、`mlops/*` 等）。发现后**不要顺手更新它们**，也别删（除非用户要求）；只把该备份的自研 skill 同步好即可。
 
 仓库原有分类结构（social-media/, facebook-advertising/, devops/, gateway/, research/, productivity/, software-development/, luxury-goods/, github/, data-science/, note-taking/）保留，新增 skill 归入对应已存在分类。
 
@@ -53,3 +100,6 @@ description: 把 Hermes 的 skills/scripts 增量备份到 GitHub 私有仓库�
 - clone 前如果临时目录已存在要先 `shutil.rmtree` 清掉，否则 clone 报已存在。
 - push 失败多因代理没带上或 token 失效，分别排查。
 - `.bundled_manifest` 在 `~/.hermes/skills/` 根下，分类（category 子目录）名和仓库里顶层分类基本一致。
+- ⚠️ **manifest 名 ≠ 目录名** → 判 bundled 必须用 SKILL.md 的 `name:`（见上文表格），用目录名会漏。
+- ⚠️ **`github_pat_` 细粒度 token 常"能登录但读不到仓库"**：`GET /user` 返回正常 login，但 `GET /user/repos` 是空数组、`GET /repos/...` 是 404 —— 因为细粒度 token 必须生成时**手动勾选仓库 + 权限（Contents: Read and write）**。遇到这种优先让用户换 **classic token 勾 `repo`**（最省事），别在细粒度 token 上纠缠。
+- 判 change/new 时的目录树哈希要**跳过 `__pycache__` 与 `*.pyc`**，否则会因字节码差异误报一堆"改动"。
