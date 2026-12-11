@@ -6,12 +6,12 @@ parse_clienthello.py —— 从 pcap 里判读 Reality/TLS 连接到底发生了
 用法:
     # 模式1: 列出每条 ClientHello 的 源IP / SNI / session_id / 扩展列表 / JA3
     python3 parse_clienthello.py dbg.pcap
-    python3 parse_clienthello.py dbg.pcap --src 116.5.61.193      # 只看某个源
+    python3 parse_clienthello.py dbg.pcap --src 203.0.113.45      # 只看某个源
     python3 parse_clienthello.py dbg.pcap --port 8443             # 换目标端口
 
     # 模式2: 按 TCP 连接汇总字节流，判断握手有没有真的完成
     python3 parse_clienthello.py dbg.pcap --flows
-    python3 parse_clienthello.py dbg.pcap --flows --src 116.5.61.193
+    python3 parse_clienthello.py dbg.pcap --flows --src 203.0.113.45
 
 抓包命令（服务器上）:
     tcpdump -i any -nn -s 0 -w dbg.pcap "tcp port 443"

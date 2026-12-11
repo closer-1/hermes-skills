@@ -822,3 +822,31 @@ sudo cp geoip.dat geosite.dat /usr/local/share/xray/
 - REALITY protocol requires specific server configuration
 - Keep geo files updated for better routing
 - **IMPORTANT:** Playwright's Chromium does NOT inherit system proxy env vars — must pass `--proxy-server=http://127.0.0.1:10809` explicitly in launch args
+
+## 📦 本地脚本资产（已随仓库公开，可直接跑）
+
+以下脚本是本 skill 的**执行体**，位于 `scripts/`，和文档配套使用：
+
+| 文件 | 作用 | 用法 |
+|---|---|---|
+| `deploy_3xui_node.sh` | 一键部署单台节点：3x-ui + Reality:443 + SOCKS5:19080 + BBR + 1G swap + 关 IPv6，**幂等** | `bash deploy_3xui_node.sh <IP> <SSH端口> <root密码> [面板端口]` |
+| `create_reality_inbounds.py` | 通过 3x-ui 面板 API 建 Reality 入站（含 key/shortId 生成、dest 白名单）；已存在的跳过 | `python3 create_reality_inbounds.py --base http://IP:PORT --user u --pass p` |
+| `reality_variant_test.py` | reality 服务端「密钥 × shortId × dest」矩阵自测，用来找出哪种组合能过认证 | `python3 reality_variant_test.py --host IP` |
+| `parse_clienthello.py` | 解析 tcpdump 抓到 pcap 里的 TLS ClientHello（SNI/session_id/扩展/JA3），Reality 排障的决定性工具 | `python3 parse_clienthello.py dbg.pcap --flows --src <客户端IP>` |
+| `append_nodes_to_sheet.py` | 把节点写进用户的「socks5和vless存放表格」（按**表头名**定位列，防插列错位） | `python3 append_nodes_to_sheet.py <IP> [...]` |
+
+### ⚠️ 脚本使用前置
+- `deploy_3xui_node.sh` 只支持 **glibc ≥ 2.28** 的系统（3x-ui v2.5.5+ 要求）；Alibaba Cloud Linux 3 / Ubuntu 20.04+ 可用，CentOS 7 不行。
+- 目标机从本机不可达时，**先按 `jump-host-deploy-for-blocked-ip` 建 socat 中转**，脚本支持 `SSH_HOST_OVERRIDE` / `SSH_PORT_OVERRIDE` 走中转。
+- 脚本里的 IP 全是占位符/示例值，**不包含任何真实生产 IP**；真值请从用户表格或本地 `.env` 取。
+
+## 与其他节点类 skill 的分工
+```text
+要新开一台  → xray-installation-alibaba-cloud（本文，含脚本）
+机器进不去  → jump-host-deploy-for-blocked-ip（多国探测 + 跳板）
+接手别人装好 → adopting-existing-3xui-host（60 秒体检 + 读库拿参数）
+连不上诊断  → vless-reality-connection-diagnosis（字节流判据）
+订阅/机场   → airport-subscription-node-switcher
+节点池轮换  → xray-node-pool-manager
+写表格      → append_nodes_to_sheet.py（见上表）
+```
