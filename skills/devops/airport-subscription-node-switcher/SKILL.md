@@ -143,9 +143,9 @@ and migrated to "pinnedPeerCertSha256". Please update your config(s) according t
 | Xray 25.3.6 | ✅ 支持 |
 | Xray 26.x | ❌ 已移除，配置构建期就失败 |
 
-**验证结果对比（同一节点 `207.246.97.36:33051`）**：
+**验证结果对比（同一节点 ``<节点IP>`:33051`）**：
 - 新 xray + 去掉 `allowInsecure` → `HTTP 000`（证书校验不过）
-- 旧 xray + `allowInsecure: true` → ✅ 通，出口 `207.246.97.36` 洛杉矶
+- 旧 xray + `allowInsecure: true` → ✅ 通，出口 ``<节点IP>`` 洛杉矶
 
 ⚠️ 生产部署要换 trojan/TLS 节点时，要么换回旧二进制，要么改用 `pinnedPeerCertSha256`。
 

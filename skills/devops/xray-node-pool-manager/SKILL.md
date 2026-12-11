@@ -37,11 +37,11 @@ Instead of managing one node at a time, maintain a **priority-ordered pool** of 
 
 **Current pool (2026-07-10)** — update this as nodes change:
 ```
-Node 1 (UK)      VMess+WS        23.27.13.107:50272    id=4eb44ebe-150e-4530-8d36-2bee53000825    ← active
-Node 2 (NL)      VLESS TCP       142.111.194.235:52898  id=e3d6da16-fa5b-408e-b8fc-e2361e9b54fe
-Node 3 (JP)      VLESS REALITY   166.88.97.47:10484     id=9aefbfb0-993a-45b8-87e2-80e5e3b63cfd    sni=yahoo.com
-Node 4 (VN1)     VLESS REALITY   195.86.72.15:20793     id=58caf6af-560c-4ba1-8114-0c89a9f31cb1    sni=www.yahoo.com
-Node 5 (VN2)     VLESS REALITY   195.86.72.158:38368    id=a79a0a19-7de0-49ff-9ecb-686d3efb7a82    sni=aws.amazon.com
+Node 1 (UK)      VMess+WS        `<IP1>`:50272    id=4eb44ebe-150e-4530-8d36-2bee53000825    ← active
+Node 2 (NL)      VLESS TCP       `<IP2>`:52898  id=e3d6da16-fa5b-408e-b8fc-e2361e9b54fe
+Node 3 (JP)      VLESS REALITY   `<IP3>`:10484     id=9aefbfb0-993a-45b8-87e2-80e5e3b63cfd    sni=yahoo.com
+Node 4 (VN1)     VLESS REALITY   `<IP4>`:20793     id=58caf6af-560c-4ba1-8114-0c89a9f31cb1    sni=www.yahoo.com
+Node 5 (VN2)     VLESS REALITY   `<IP5>`:38368    id=a79a0a19-7de0-49ff-9ecb-686d3efb7a82    sni=aws.amazon.com
 ```
 
 ## Parsing Share Links into Xray Config
@@ -169,7 +169,7 @@ Map to Xray outbound:
 
 **机场订阅URL**（从记忆或用户历史获取）：
 ```
-http://8.138.113.193:65535/ssone/dfc2a792724726a2695863cc6cb368d4
+http://<订阅机IP>:65535/<路径>
 ```
 
 流程：

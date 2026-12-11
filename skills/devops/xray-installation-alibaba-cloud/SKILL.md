@@ -269,10 +269,10 @@ curl -s --connect-timeout 10 --max-time 20 --proxy http://127.0.0.1:10809 "https
 
 | Node | Protocol | Last Working | Status |
 |:---|:---|---:|:---|
-| 23.27.22.250:443 | VLESS+REALITY | **2026-09-27 ✅ 实测通** | 3x-ui **v2.5.5** / Xray **25.3.6**，**美国·洛杉矶**（Evoxt AS149440，⚠️系统时区是 Europe/Berlin，别据此判断归属地），已开 BBR，**dest=`www.apple.com`**、flow 留空（dest=microsoft 必挂，见上文红线） |
-| 23.27.22.250:41254 | VLESS+REALITY | **2026-09-27 ✅ 实测通** | dest=`yahoo.com`，flow 留空，已跑 ↑87MB/↓102MB 真流量 |
-| 104.194.87.38:5000 | VLESS+REALITY | ~2026-06-03 | ❌ dead |
-| 38.213.192.166:28457 | VLESS+REALITY | ~2026-07-07 | ❌ dead |
+| `<节点A>`:443 | VLESS+REALITY | **2026-09-27 ✅ 实测通** | 3x-ui **v2.5.5** / Xray **25.3.6**，**美国·洛杉矶**（Evoxt AS149440，⚠️系统时区是 Europe/Berlin，别据此判断归属地），已开 BBR，**dest=`www.apple.com`**、flow 留空（dest=microsoft 必挂，见上文红线） |
+| `<节点A>`:41254 | VLESS+REALITY | **2026-09-27 ✅ 实测通** | dest=`yahoo.com`，flow 留空，已跑 ↑87MB/↓102MB 真流量 |
+| `<节点B>`:5000 | VLESS+REALITY | ~2026-06-03 | ❌ dead |
+| `<节点C>`:28457 | VLESS+REALITY | ~2026-07-07 | ❌ dead |
 | hk.vossjosh05hk.dpdns.org:443 | VMess+WS+TLS | ~2026-07-07 | ❌ dead (Cloudflare CDN) |
 
 ## 3x-ui 面板 + VLESS+Reality 服务端部署（2026-09-27 实测通过）

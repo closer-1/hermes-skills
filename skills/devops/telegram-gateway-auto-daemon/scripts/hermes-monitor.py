@@ -22,7 +22,7 @@ XRAY_CONFIG = "/usr/local/etc/xray/config.json"
 XRAY_BIN = "/usr/local/bin/xray"
 GATEWAY_DIR = "/root/.hermes/hermes-agent"
 GATEWAY_VENV = "/root/.hermes/hermes-agent/venv/bin/python"
-SUBS_URL = "http://8.138.113.193:65535/ssone/dfc2a792724726a2695863cc6cb368d4"
+SUBS_URL = os.environ.get("SUBS_URL", "")  # 订阅地址含密钥，从 .env 读，别硬编码
 LOG_FILE = "/root/.hermes/hermes-monitor.log"
 
 CHECK_INTERVAL = 60

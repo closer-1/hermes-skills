@@ -255,7 +255,7 @@ From our experience with Veryfb.com:
 |:--|:--|
 | 直连 `www.veryfb.com` / `club.veryfb.com` / `/api/*` | 一律 `403` + `Just a moment...` |
 | 浏览器 `browser_navigate` + 等待 12s | **卡死在 CF 挑战页不动**（Ray ID 不变，headless 被识别） |
-| **换出口 IP**：改走美国洛杉矶节点（`207.246.97.36`） | 照样 `403` + CF 挑战 ⇒ **换 IP 无用**，CF 对数据中心 IP 一视同仁 |
+| **换出口 IP**：改走美国洛杉矶节点（``<洛杉矶节点IP>``） | 照样 `403` + CF 挑战 ⇒ **换 IP 无用**，CF 对数据中心 IP 一视同仁 |
 | `curl_cffi` TLS 指纹伪装 | 未测（pip 装不上，超时）——可作最后一招 |
 | Wayback 首页快照 | ✅ 有（最新 `20260911145503`，很新） |
 | Wayback **帖子详情页** `/d/*` | ❌ **一条都没有**。`club.veryfb.com` 只存了首页，`/d/49398` 无快照 |

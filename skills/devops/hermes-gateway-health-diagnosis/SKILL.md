@@ -65,7 +65,7 @@ grep "Connected to Telegram" /root/.hermes/logs/agent.log | tail -1   # 确认�
 ## 已部署的自动告警
 cron job `Gateway健康告警(余额/断连)`（job_id 0027299a6aed，每30分钟）
 - 脚本：`/root/.hermes/scripts/gateway_health_alert.py`
-- 扫 errors.log 最近35分钟，命中 `Insufficient Balance`/`HTTP 402` 或 `Telegram network error` 就直推 TG 给用户本人（chat_id 7356428484）
+- 扫 errors.log 最近35分钟，命中 `Insufficient Balance`/`HTTP 402` 或 `Telegram network error` 就直推 TG 给用户本人（chat_id <USER_CHAT_ID>）
 - 30分钟冷却，纯脚本（不耗 LLM token），走本地代理
 - 冷却状态：`/root/.hermes/data/health_alert_state.json`（测试时删它可重置）
 

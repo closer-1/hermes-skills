@@ -442,7 +442,7 @@ grep -oE 'os\.environ\.get\("[A-Z_]+"' upload_server.py | sort -u
 # 1. 新证书（独立一张，互不牵连）
 cd /root/.hermes/certs
 openssl req -x509 -newkey rsa:2048 -nodes -keyout up2.key -out up2.crt -days 730 \
-  -subj "/CN=23.27.47.58" -addext "subjectAltName=IP:23.27.47.58"
+  -subj "/CN=$PUBLIC_HOST" -addext "subjectAltName=IP:$PUBLIC_HOST"
 chmod 600 up2.key; chmod 644 up2.crt      # ⚠️ key 必须 600，否则 SSL 加载失败 → 静默退回明文
 
 # 2. 新账号（必须用 UPLOAD_ENV 指到新文件，否则会覆盖旧入口的配置！）
@@ -454,7 +454,7 @@ UPLOAD_ENV=/root/.hermes/upload2.env /opt/miniconda3/bin/python set_upload_passw
 cat >> /root/.hermes/upload2.env <<'EOF'
 UPLOAD_PORT=8445
 UPLOAD_TLS_PORT=8444
-UPLOAD_PUBLIC_HOST=23.27.47.58
+UPLOAD_PUBLIC_HOST=<门面机公网IP>
 UPLOAD_PUBLIC_TLS_PORT=8444
 UPLOAD_BIND=127.0.0.1
 UPLOAD_CERT=/root/.hermes/certs/up2.crt

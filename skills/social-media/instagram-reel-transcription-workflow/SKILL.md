@@ -153,7 +153,7 @@ L.download_post(p, target='.')
 只要涉及 **Profile 对象**（粉丝数、历史帖子列表），instaloader 全线受阻：
 - `Profile.from_username()` → 走 `api/v1/users/web_profile_info/` → **429 Too Many Requests**，冷却窗口 **≥10 分钟**（报错里会写 "will be retried in 666 seconds, at HH:MM"，按给的时间重试才有效，中途重试仍 429）。**绝不要并行跑多个 instaloader 实例**，会加重限流。
 - `Profile.from_id(context, user_id)` → `LoginRequiredException`（无 cookie 时直接跳到登录页）
-- **换出口 IP 也无效 —— 这不是 IP 限流，是端点被关**（2026-09 逐一实测）：换 st1 直连 → **401**；换用户自有节点的 SOCKS5 出口（st3 `socks5h://user:pass@142.111.135.20:19080`）→ 仍 **429**。等 10 分钟冷却后重试 → 仍 **429**。结论：`web_profile_info` 对未登录请求一律 429，**等多久都没用**。
+- **换出口 IP 也无效 —— 这不是 IP 限流，是端点被关**（2026-09 逐一实测）：换 st1 直连 → **401**；换用户自有节点的 SOCKS5 出口（st3 `socks5h://user:pass@`<出口IP>`:19080`）→ 仍 **429**。等 10 分钟冷却后重试 → 仍 **429**。结论：`web_profile_info` 对未登录请求一律 429，**等多久都没用**。
 - `i.instagram.com/api/v1/feed/user/{id}/` → 401 `{"require_login":true}`
 - 镜像站 `imginn.com` → 403；`picuki.com` → 连不上
 - 抓 `https://www.instagram.com/reel/{sc}/` HTML（走代理，HTTP 200 / 637KB）→ **纯 JS 空壳**，grep 不到 `shortcode`/`username`/`play_count` 任何字段

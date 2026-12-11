@@ -159,7 +159,7 @@ PID=$(ss -tlnpH | grep :10888 | grep -oE 'pid=[0-9]+' | cut -d= -f2); kill -9 $P
 ⚠️ **杀进程先取 PID 再 kill**，别 `pkill -f` —— 同一条命令里只要有该字面量就会自匹配，
 命令 `exit_code -15` 且无输出。
 
-实测基线（154.21.193.160 / Xray 26.6.22 / dest=www.nvidia.com）：出口 IP 正确、Google `204 / 0.24s`。
+实测基线（`<IP>` / Xray 26.6.22 / dest=www.nvidia.com）：出口 IP 正确、Google `204 / 0.24s`。
 
 ## 5. 中国方向可达性定性（用户的老规矩，别省）
 

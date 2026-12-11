@@ -1,17 +1,17 @@
 ---
 name: bagsite-thinkphp-multitemplate-recon
-description: bagexpertcraft.com 投放站的架构档案 —— 用户问「那台服务器/后台地址在哪」「模板怎么切换」「内容存哪」「怎么部署新前端」时直接取用，不用重新摸一遍。凭据不放这里，另问用户。
+description: <站点域名> 投放站的架构档案 —— 用户问「那台服务器/后台地址在哪」「模板怎么切换」「内容存哪」「怎么部署新前端」时直接取用，不用重新摸一遍。凭据不放这里，另问用户。
 ---
 
-# bagexpertcraft.com 投放站（ThinkPHP 多模板 + cloaking）
+# <站点域名> 投放站（ThinkPHP 多模板 + cloaking）
 
 ## 服务器
 | 项 | 值 |
 |---|---|
-| IP | 166.88.73.164 |
+| IP | `<生产机IP，问用户>` |
 | SSH | 端口 22 / 用户 root / 密码认证（密码问用户，勿写入文件） |
-| 系统 | Ubuntu 26.04 LTS (Evoxt)，主机名 z-nngy-01.evoxt.com |
-| 内网 / IPv6 | 10.2.1.5 / 2400:8d60:1::1:af6a:4d37 |
+| 系统 | Ubuntu 26.04 LTS (Evoxt)，主机名 `<hostname>` |
+| 内网 / IPv6 | `<内网IP>` / `<IPv6>` |
 
 - 该机未配置 SSH 公钥，只能密码登录。改密钥/禁密码前必须先问用户（用户重视安全，但这是生产投放机，别擅自锁掉自己）。
 
@@ -23,7 +23,7 @@ description: bagexpertcraft.com 投放站的架构档案 —— 用户问「那�
 - 附带：FB Pixel 回传（s_meta 里 pixel 配置）、cloaking（`s_cloak` / `s_black_ip` 按国家·IP 跳转）、`meta_service` 客服组绑定（为 0 时站点直接返回「请绑定客服组」）
 
 ## 后台
-- 地址 `https://admin.z3p9k.xyz/sdkemcjke/login/`（账号密码问用户）
+- 地址 `https://`<后台域名>`/sdkemcjke/login/`（账号密码问用户）
 - 图形验证码与会话绑定 → 脚本 / 单独下载图片识别必然失败，必须浏览器内截图识别或人工输入
 - ⚠️ 主域名下 `/sdkemcjke/` 被 nginx `location ^~ /sdkemcjke/ { return 404; }` 故意伪装，别去主域名找后台
 - 后台改的是 template-e，注意别改错模板

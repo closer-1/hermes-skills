@@ -118,6 +118,41 @@ def tree_hash(d):
 7. **清理凭据**:临时 clone 的 remote URL 里嵌了 token，先 `git remote set-url origin https://github.com/closer-1/hermes-skills.git` 擦掉，再 `shutil.rmtree` 删整个临时目录。确认无残留。
 8. 提交后若拿到的是**新 token**，问用户是否存入 `/root/.hermes/.env`（替换旧的 `GITHUB_TOKEN=`），或用户自行保管。
 
+
+## ⚠️ 公开仓库前的强制脱敏清单（2026-12-11 转 public 时实测）
+
+仓库一旦设成 **public**，等于把全部 skill 文本放上公网。**推之前必须扫一遍，逐条处置**：
+
+### 必删/必换的四类
+| 类型 | 例子 | 处置 |
+|---|---|---|
+| **真实公网 IP** | 生产机 IP、下载机 IP、机场节点 IP、源站 IP | 换成 `<生产机IP>` / `<节点IP>` 占位符，真值只留在本地 memory 或用户表格 |
+| **TG chat_id** | 用户/协作者的 10 位数字 | 脚本改成 `os.environ.get("TELEGRAM_CHAT_ID","")`，真值放 `/root/.hermes/.env` |
+| **生产域名 + 后台路径** | 投放站域名、面板域名、后台 URL | 换 `<站点域名>` / `<后台域名>`；路径本身也是攻击面 |
+| **Token / 密码 / 私钥** | `ghp_` / `github_pat_` / `sk-` / `AKIA` / `BEGIN PRIVATE KEY` | 一律不能出现，出现就**立即作废重签** |
+
+### 扫描命令（execute_code 里跑，别用 terminal grep，大目录会 BLOCKED）
+```python
+IP=re.compile(r'\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b')
+PRIV=re.compile(r'^(0\.|10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|255\.|169\.254\.)')
+# 白名单放行：1.2.3.4 / 8.8.8.8 / 0.0.0.0 / 各大厂官方 DNS（149.154.167.220=TG、31.13.x=Meta、100.100.2.136=阿里云DNS）
+# 这些是「公开的公共服务地址」，不是用户资产，不用脱敏
+```
+- **`126.0.0.0` / `131.0.0.0` / `120.0.0.0` 是 UA 字符串里 `Chrome/126.0.0.0` 被正则切出来的假 IP**，不算命中，别误改。
+- TG chat_id 会被 `\d{8,12}` 正则和**数字版 gid（如 `1153089569`）**混淆。判据：**是否出现在 `TARGET_CHAT_ID` / `allowed=` / "发给用户" 这类语境**，gid 出现在 `gid=` / URL 里就不用管。
+- 改法优先「**改代码从 env 读**」而不是删句子——保留可读性，同时不留真值。
+
+### 已脱敏（2026-12-11）
+`bagsite-thinkphp-multitemplate-recon`（域名/IP/内网/hostname/后台域名）、`file-upload-endpoint-via-reverse-tunnel`（门面机 IP→`$PUBLIC_HOST`，notifier chat_id→env）、`xray-installation-alibaba-cloud`、`xray-node-pool-manager`（含订阅 URL 里的 key）、`adopting-existing-3xui-host`、`gateway-health-alert-cron`（chat_id→env）、`hermes-gateway-access-control-audit`、`hermes-gateway-health-diagnosis`、`instagram-reel-monitoring-2026`（6 个机场节点 IP）、`search-engine-bypass-methodology`、`cloudflare-protected-forum-access`、`airport-subscription-node-switcher`、`fb-ad-library-competitor-teardown`、`vless-reality-connection-diagnosis`、`jp-vape-ecig-ad-compliance-teardown`、`instagram-reel-transcription-workflow`。
+
+### 二次复核（必做）
+推上去之后用**匿名请求**验证真能公开访问，别只看 API 返回：
+```python
+subprocess.run(["curl","-s","-m","25","-o","/dev/null","-w","%{http_code}",
+                "https://github.com/closer-1/hermes-skills","--noproxy","*"])
+# 期望 200；然后 git grep 一遍仓库，确认 ghp_/私钥/真 IP 为 0 条
+```
+
 ## 陷阱
 - 千万别 echo/cat 完整 token 到 stdout（系统脱敏+泄露风险）；只在 Python 内部传用。
 - 用户口头报的仓库名可能不准，务必 API 查实。

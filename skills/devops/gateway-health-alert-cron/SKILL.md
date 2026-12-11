@@ -50,7 +50,8 @@ r = subprocess.run([...], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
 `Script path must be relative to ~/.hermes/scripts/`。**只传文件名** `x.py`。
 
 ### 坑4：TG chat_id 别搞反
-用户本人 = `7356428484`；closer = `7902153480`。告警要发给**用户本人**。
+用户本人 = `$USER_CHAT_ID`；协作者 = `$CLOSER_CHAT_ID`。**告警要发给用户本人**。
+（真实 chat_id 属敏感信息，不写进公开仓库，运行时从 `/root/.hermes/.env` 的 `TELEGRAM_CHAT_ID` 读。）
 
 ### 坑5：日志很大，只读尾部
 `errors.log` 可到几 MB，全量读慢。只 `seek(size - 300*1024)` 读尾部 300KB，并按行首时间戳过滤最近 N 分钟。

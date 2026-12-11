@@ -16,7 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-HOSTPORT = sys.argv[1] if len(sys.argv) > 1 else "23.27.47.58:8080"
+HOSTPORT = sys.argv[1] if len(sys.argv) > 1 else "127.0.0.1:8080"
 HOST, PORT = HOSTPORT.split(":")
 TLS = (os.environ.get("TEST_TLS") == "1") or (len(sys.argv) > 2 and sys.argv[2] == "--tls")
 SCHEME = "https" if TLS else "http"

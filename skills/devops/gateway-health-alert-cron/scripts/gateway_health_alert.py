@@ -23,8 +23,8 @@ ERRORS_LOG = f"{HERMES}/logs/errors.log"
 ENV_FILE = f"{HERMES}/.env"
 STATE_FILE = f"{HERMES}/data/health_alert_state.json"
 
-# 用户本人 chat_id（memory 已确认：用户=7356428484，closer=7902153480 勿搞反）
-TARGET_CHAT_ID = "7356428484"
+# 目标 chat_id 一律从环境变量取（真实值放 /root/.hermes/.env，不进仓库）
+TARGET_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 PROXY = "http://127.0.0.1:10809"
 COOLDOWN_SEC = 1800  # 30 分钟
 

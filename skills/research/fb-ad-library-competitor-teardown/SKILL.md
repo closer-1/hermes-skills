@@ -288,7 +288,7 @@ JSON.stringify(window.facebookPixelDomainMap)     // → {"<id>":"",...}
 
 **识别建站 SaaS 的方法**：
 1. 域名是 `xxx.<SaaS主域>` 形式 → DNS CNAME 查证：`socket.gethostbyname_ex()` 返回
-   `('shops.vipshopbuy.com', ['akvapou-fb.vipshopbuy.com'], ['35.244.245.121'])`
+   `('shops.vipshopbuy.com', ['akvapou-fb.vipshopbuy.com'], ['`<源站IP>`'])`
    → **CNAME 指向 SaaS 统一店铺入口**
 2. 静态资源全在 SaaS 共用池（`static.staticassethub.com` / `img.staticassethub.com`）
 3. 页脚/`/fulfillment` 页有 SaaS 版权 + 测试域提示

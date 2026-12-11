@@ -372,7 +372,7 @@ EOF
 
 **⚠️ 先纠正上文补充 E 的旧结论**：查**中文**时 **360搜索(so.com) 远好于 Brave**（Brave 查中文公司基本返回无关噪声且限流）。**中文实体调研的第一步直接上 360，别浪费次数试 Google/Bing/百度。**
 
-**同批实测（出口 IP = 香港 `155.254.105.5`）**：
+**同批实测（出口 IP = 香港 ``<香港出口IP>``）**：
 
 | 渠道 | 结果 |
 |---|---|
@@ -667,7 +667,7 @@ curl -sL "https://en.wikipedia.org/w/api.php?action=opensearch&search=KEYWORD&li
 4. **SaaS网站搜索前端** — 很多工具网站有内置搜索，不受搜索引擎CAPTCHA影响
 5. **已知知识 > 空结果** — 如果所有渠道都失败，诚实告知局限性，凭经验提供基础知识
 6. **SaaS工具URL可能变化** — 用`curl`测试后再最终推荐
-7. **⚠️ 本机（Alibaba Cloud Linux，无公网直连）curl 必须带 `--proxy http://127.0.0.1:10809`** —— 直连或 `--noproxy '*'` 一律返回 `000|0`。本技能下文的 `--noproxy '*'` 写法是**在能直连的机器上**才成立；在本机先加代理，`000` 消失了才说明通了（验证：`curl -s --proxy http://127.0.0.1:10809 https://api.ipify.org` 应回显出口 IP，本次为 `155.254.105.5`）。
+7. **⚠️ 本机（Alibaba Cloud Linux，无公网直连）curl 必须带 `--proxy http://127.0.0.1:10809`** —— 直连或 `--noproxy '*'` 一律返回 `000|0`。本技能下文的 `--noproxy '*'` 写法是**在能直连的机器上**才成立；在本机先加代理，`000` 消失了才说明通了（验证：`curl -s --proxy http://127.0.0.1:10809 https://api.ipify.org` 应回显出口 IP，本次为 ``<香港出口IP>``）。
 8. **本机 `python3` = 3.6.8，写抓取脚本时两个必踩的坑**：
    - `subprocess.run(..., capture_output=True, text=True)` **直接 TypeError**（3.6 无此参数）→ 改 `stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True`
    - **没有 PIL/requests**（`import PIL` → ModuleNotFoundError）→ 要用 venv 解释器 `/root/.hermes/hermes-agent/venv/bin/python`（实测 PIL 12.3.0 在 3.11 下可用）

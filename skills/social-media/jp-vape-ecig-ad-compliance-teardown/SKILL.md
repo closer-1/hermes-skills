@@ -760,7 +760,7 @@ registrar = re.search(r"Registrar:\s*(.+)", txt)   # .com 才有
 | 线 | 实测 | 判定 |
 |---|---|---|
 | 注册商/NS | NameCheap / GMO Onamae / 阿里云 / Megazone(KR) / value-domain / Cloudflare / DNSPod / j-dns | ❌ 无共同 |
-| IP | 35.75.198.223(AWS东京) / 54.199.243.242(AWS东京) / 220.100.235.x / 210.224.191.x / CF / 各不同 | ❌ 无共用服务器 |
+| IP | `<IP_A>`(AWS东京) / `<IP_B>`(AWS东京) / 220.100.235.x / 210.224.191.x / CF / 各不同 | ❌ 无共用服务器 |
 | 建站系统 | BASE / EC-CUBE / WordPress+Flatsome / Wix / 自研 `Web Publishing System 5.6` | ❌ 全散 |
 | 电话 | 只有 hiliq.jp 与 hiliqjp.com 相同（`050-3136-7895`） | ⚠️ 仅此 2 个同主体 |
 

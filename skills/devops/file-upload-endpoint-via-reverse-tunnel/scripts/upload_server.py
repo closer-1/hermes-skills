@@ -61,7 +61,7 @@ ALLOW_PLAINTEXT = os.environ.get("UPLOAD_ALLOW_PLAINTEXT") == "1"
 TLS_PORT = int(os.environ.get("UPLOAD_TLS_PORT", "8443"))
 CERT_FILE = os.environ.get("UPLOAD_CERT", "/root/.hermes/certs/server.crt")
 KEY_FILE = os.environ.get("UPLOAD_KEY", "/root/.hermes/certs/server.key")
-PUBLIC_HOST = os.environ.get("UPLOAD_PUBLIC_HOST", "23.27.47.58")
+PUBLIC_HOST = os.environ.get("UPLOAD_PUBLIC_HOST", "127.0.0.1")
 PUBLIC_TLS_PORT = int(os.environ.get("UPLOAD_PUBLIC_TLS_PORT", "8443"))
 TLS_ON = os.path.exists(CERT_FILE) and os.path.exists(KEY_FILE)
 

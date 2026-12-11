@@ -49,9 +49,9 @@ cp ~/.hermes/.env ~/.hermes/.env.bak_allowlist_$(date +%Y%m%d_%H%M)   # 先备�
 
 ```bash
 python3 - <<'PY'
-allowed = {x.strip() for x in "7356428484,7902153480".split(",") if x.strip()}
+allowed = {x.strip() for x in os.environ["ALLOWED_USER_IDS"].split(",") if x.strip()}  # 真值放 .env
 allow_all = False
-for uid in ["7356428484", "7902153480", "999999999999"]:
+for uid in [*allowed, "999999999999"]:
     print(uid, "ALLOW" if (allow_all or uid in allowed) else "REJECT -> pairing code")
 PY
 ```

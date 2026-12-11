@@ -95,7 +95,7 @@ python3 scripts/parse_hello.py /tmp/reality_dbg.pcap
 
 ```bash
 python3 scripts/flow_analyze.py /tmp/reality_dbg.pcap              # 全部连接
-python3 scripts/flow_analyze.py /tmp/reality_dbg.pcap 116.5.61.193 # 只看某个源 IP
+python3 scripts/flow_analyze.py /tmp/reality_dbg.pcap `<客户端IP>` # 只看某个源 IP
 ```
 
 ### 判读表

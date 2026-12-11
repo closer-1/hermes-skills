@@ -46,7 +46,7 @@ FAIL_LOG = os.environ.get("NOTIFY_FAIL_LOG", "/root/.hermes/logs/notify_failed.l
 POLL = int(os.environ.get("NOTIFY_POLL", "5"))
 STABLE_HITS = int(os.environ.get("NOTIFY_STABLE_HITS", "2"))
 QUIET_SEC = float(os.environ.get("NOTIFY_QUIET_SEC", "4"))
-CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "7902153480")
+CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
 SKIP_NAMES = {"uploads.log"}
 
