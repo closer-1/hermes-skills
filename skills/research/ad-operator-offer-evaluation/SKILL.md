@@ -25,6 +25,24 @@ tags: [research, career, job-offer, ad-operator, due-diligence, negotiation, cro
 - 同品牌有**已注销**主体、"换地重开"痕迹 = 警惕
 - 工商干净 ≠ 靠谱（干净只说明还没爆雷）
 
+## 第 1.5 步：找「产品本体」—— 查它卖的产品的落地页（2026-10 新增，最有价值的一步）
+
+拿到 offer 后、算薪资之前，**先去找到这家公司实际在卖的产品的网站**（名字带"出海/海外"的尤其要看）。很多时候产品站比工商信息更能暴露真实业务、真实市场和真实规模（实证案例：厦门亦森出海科技，工商参保仅1人 → 其产品站 freedumx.ai 却挂着 20万订阅的个人IP + 多品牌像素矩阵）。
+
+- **反查运营主体**：落地页的**页脚 / 服务条款 / 隐私政策页**通常直接写明运营公司（常中英双语，如「XX有限公司 / Ximen … Technology Co., Ltd.」）+ 客服邮箱 + 注册地址 → 与工商登记地址比对即可**坐实是同一家**（比只搜公司名靠谱得多）。
+- **判市场**：看站点**语言 / 币种 / 支付方式**。繁中 + 港币 + 支付宝/微信 = 华人市场（港台/海外华人），**不是英语盘** → 直接决定你的技能对不对口（对做英语 IG 盘的人，这可能是减分项）。
+- **判盘子新旧**（域名注册日期，RDAP 直连 `curl`）：
+  - `.ai` → `https://rdap.identitydigital.services/rdap/domain/<域名>`
+  - `.io` → `https://rdap.verisign.com/io/v1/domain/<域名>`
+  - `.com` → `https://rdap.identitydigital.services/rdap/domain/<域名>`
+  - 取 JSON 里的 `"eventDate"`（registration）。注册才几个月 = 极新 / 试水盘。
+- **判规模 = 扒 JS 里的像素映射（关键技巧）**：搜页面 HTML 里的 `pixelIdsByOwner` / `fdxMetaPixelId` / `fbq('init'`。常见一段 `var pixelIdsByOwner = {"键":"像素ID", ...}`。键名如 `freedumx_io` / `freedumlab` / `jl` / `zg` / `panda`（且各带 low/high 两档 + profile 像素）→ 说明**同一套代码复用给多个品牌/offer = 多品牌矩阵**，不是单一小作坊。再看归因逻辑是否专业（按 owner 参数/campaign 指纹路由像素、仅在"有 Meta click id 且在归因窗口内"才兜底）→ 判断团队是否真懂 Meta（懂=能学东西，但也意味"你不做有人能顶"）。
+- **验证创始人 IP 真实性**：宣传"XX 万订阅"就用 `curl -L "https://www.youtube.com/@handle"` + 正则 `"subscriberCountText":\{"simpleText":"([^"]+)"` 拿真实订阅数核对（本案 20万宣传 → 实测 20.6万，属实）。
+- **退款政策**：单课 7 天 vs 训练营 3 天 —— 3 天=高压成交型。
+- **付费闭环是否真跑通**：课程页价格若显示「價格確認中 / 价格确认中」占位符 = 可能 pre-launch / 还没规模化出单 → KPI 与提成要按「0 到 1」谈。
+
+**判读纪律**：只记页面实证（原文抄录），键名含义未坐实的一律标「推断」，禁止过度解读。
+
 ## 第 2 步：判赛道可持续性 → 用 `info-product-fb-monetization-teardown`
 
 | 要判的 | 怎么看 |

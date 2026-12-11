@@ -1,0 +1,41 @@
+{
+  "_comment": "gen_flyer.py 配置模板。_w 字段=实测目标宽度(px, 1080画布)，字号由它反推。",
+  "brand": ["GENNEX", "TECHNOLOGIES"],
+  "title1": "Gennex",
+  "title2": "Essential",
+  "title_w": 570,
+  "accent": "3KVA bundle",
+  "accent_w": 366,
+  "sub": "3kVa/5kWh",
+  "banner": "Entry-level Power Solution",
+  "items": [
+    "1 unit Gennex 3KVA inverter",
+    "1 unit SVC 5kWh battery",
+    "4 units 620W solar panels"
+  ],
+  "canpower_label": "CAN POWER:",
+  "canpower": [
+    "Television, Fan, Lighting,",
+    "Refrigerator, Laptop,",
+    "Charging points & other",
+    "basic appliances."
+  ],
+  "price_label": "Bundle Price",
+  "price": "2,000,000",
+  "price_w": 331,
+  "old_price": "2,119,000",
+  "old_w": 323,
+  "contact": [
+    ["phone", "0817 946 4060"],
+    ["cart", "shop.gennextechnologies.com"],
+    ["pin", "Lekki, Lagos"]
+  ],
+  "product": "/root/.hermes/scripts/flyer/assets/demo_prod.png",
+  "product_box": [0, 481, 524, 1194],
+  "_notes": {
+    "icon_kinds": "phone | cart | pin | web   (pin 会自动渲染成红色药丸+白字在内)",
+    "price": "只填数字，不要带 ₦ —— 生成器会自动画 naira 符号(N+两横)",
+    "title_w": "两行标题共用此宽度反推字号，保证字号一致",
+    "product_box": "右边界必须 < 文字列左边界(约 592)，否则产品图会压住文字"
+  }
+}

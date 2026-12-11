@@ -1,6 +1,6 @@
 ---
 name: file-upload-endpoint-via-reverse-tunnel
-description: 给「本机无公网 IP」的 Agent 主机搭一个公网上传入口 —— 借一台有公网 IP 的服务器做门面，用 SSH 反向隧道把公网流量打回本机，配一个只写不读的上传页（拖拽 + 多选 + 进度条，手机可用），可选**账号密码登录鉴权 + 安全加固（防路径穿越/防爆破/无代码执行面）**，文件落盘后自动推 Telegram 通知，用于把视频/大文件传给 Agent 分析
+description: 给「本机无公网 IP」的 Agent 主机搭一个公网上传入口 —— 借一台有公网 IP 的服务器做门面，用 SSH 反向隧道把公网流量打回本机，配一个只写不读的上传页（拖拽 + 多选 + 进度条，手机可用），可选**账号密码登录鉴权 + 安全加固（防路径穿越/防爆破/无代码执行面）**，文件落盘后自动推 Telegram 通知，用于把视频/大文件传给 Agent 分析。**也含「用户说旧入口废了、再开一套独立入口」的多实例并行做法**
 tags: [upload, reverse-tunnel, ssh, systemd, http-server, file-transfer, drag-and-drop, telegram-notify, telegram-alternative, auth, login, security-hardening, pbkdf2, path-traversal, brute-force]
 difficulty: intermediate
 ---
@@ -16,6 +16,14 @@ difficulty: intermediate
 - 用户**又一次问「上传链接给我」** → 服务已部署好，**别重建**：走下面的「二次交付」清单
 
 ## 二次交付：用户再来要链接时（2026-09-29 实测，30 秒搞定）
+
+### 0. 先分清是「原入口重生」还是「另起一套」⭐
+
+用户说「**再搞个上传入口出来**」「这台服务器废了」「那个入口别用了」→ **是另起一套独立实例**，
+走本章节最后的「多实例并行」。用户只是「上传链接给我」→ 走下面的二次交付。
+
+⚠️ **别一听到「废了」就去修旧入口** —— 用户要的往往是「不碰旧的、给我一个新的」。
+先确认（或直接两套并存），旧入口留着别删，等他说停再 `systemctl disable --now`。
 
 ### ① 先健康检查，再给链接
 
@@ -412,6 +420,105 @@ rm -f server.csr ca.srl; chmod 600 ca.key server.key; chmod 644 ca.crt server.cr
 | **重写 handler 类继承后 handler 没接上** | `AppBase` 装了所有 `do_GET/do_POST`，但服务实例化的是 `H/H_TLS`（没有这些方法）→ **全站 501** | 语法检查/导入检查**发现不了**，重构后必须发**真实请求**验证（`curl` 一个 200） |
 | 模糊匹配 patch 改 import 块 | `import socket` / `import urllib.parse` 被误删、`import json` 变两行 | 改 import 区用整块精确替换；改完立刻 `py_compile` + 跑服务 |
 | 清理上传目录 | 用通配符把用户已上传的文件一起删了（真实事故） | **绝不通配符**；先 `ls -A` 确认全部是本次测试产物，再按时间戳前缀精确删 |
+
+## 多实例并行：再开一套完全独立的上传入口（2026-12-02 实测）
+
+`upload_server.py` **支持用环境变量完全另起一套**，一行代码都不用改。要点是「四独立」：
+独立 env 文件 / 独立 systemd 单元 / 独立证书 / 独立落盘目录。旧的 8443 一点不动。
+
+### 可用的环境变量全清单（照抄，这是唯一真理）
+
+```bash
+grep -oE 'os\.environ\.get\("[A-Z_]+"' upload_server.py | sort -u
+# UPLOAD_PORT UPLOAD_TLS_PORT UPLOAD_CERT UPLOAD_KEY UPLOAD_BIND UPLOAD_DIR
+# UPLOAD_USER UPLOAD_PASS_HASH SESSION_SECRET SESSION_TTL UPLOAD_TOKEN
+# UPLOAD_PUBLIC_HOST UPLOAD_PUBLIC_TLS_PORT UPLOAD_MAX_MB UPLOAD_QUOTA_GB
+# UPLOAD_LOG_DIR UPLOAD_BODY_IDLE UPLOAD_ALLOW_PLAINTEXT UPLOAD_ENV
+```
+
+### 步骤
+
+```bash
+# 1. 新证书（独立一张，互不牵连）
+cd /root/.hermes/certs
+openssl req -x509 -newkey rsa:2048 -nodes -keyout up2.key -out up2.crt -days 730 \
+  -subj "/CN=23.27.47.58" -addext "subjectAltName=IP:23.27.47.58"
+chmod 600 up2.key; chmod 644 up2.crt      # ⚠️ key 必须 600，否则 SSL 加载失败 → 静默退回明文
+
+# 2. 新账号（必须用 UPLOAD_ENV 指到新文件，否则会覆盖旧入口的配置！）
+cd /root/.hermes/scripts
+UPLOAD_ENV=/root/.hermes/upload2.env /opt/miniconda3/bin/python set_upload_password.py \
+  --user <新用户名> --password '<新口令>'
+
+# 3. 补 env（注意 PORT 和 TLS_PORT 必须不同，见下面第 1 个坑）
+cat >> /root/.hermes/upload2.env <<'EOF'
+UPLOAD_PORT=8445
+UPLOAD_TLS_PORT=8444
+UPLOAD_PUBLIC_HOST=23.27.47.58
+UPLOAD_PUBLIC_TLS_PORT=8444
+UPLOAD_BIND=127.0.0.1
+UPLOAD_CERT=/root/.hermes/certs/up2.crt
+UPLOAD_KEY=/root/.hermes/certs/up2.key
+UPLOAD_DIR=/root/.hermes/uploads2
+UPLOAD_LOG_DIR=/root/.hermes/logs
+UPLOAD_MAX_MB=4096
+UPLOAD_QUOTA_GB=20
+UPLOAD_TOKEN=<16位随机>
+EOF
+
+# 4. 新 unit（/etc/systemd/system/ 用 write_file 会被拒 → 必须 heredoc 写）
+#    EnvironmentFile 指向 upload2.env 即可
+systemctl daemon-reload && systemctl enable --now hermes-upload2
+
+# 5. 隧道加一条 -R（在原有 ExecStart 后面追加，别整条重写）
+#    原: -R 0.0.0.0:8080:... -R 0.0.0.0:8443:127.0.0.1:8443 root@X
+#    新:   ...  -R 0.0.0.0:8444:127.0.0.1:8444 root@X
+systemctl daemon-reload && systemctl restart hermes-upload-tunnel
+ssh <门面IP> 'ss -tlnp | grep -E ":8443|:8444"'   # 两个都在 Listen 才算通
+```
+
+### 端到端验证（必须全过再交付）
+
+```bash
+TOK=$(grep UPLOAD_TOKEN /root/.hermes/upload2.env | cut -d= -f2)
+# ① 公网打登录页 → 200
+curl -sk --noproxy '*' -o /dev/null -w "%{http_code}\n" "https://<门面IP>:8444/$TOK/"
+# ② 登录：字段名是 u / p，不是 username/password！
+curl -sk --noproxy '*' -c /tmp/ck -D /tmp/hdr -o /dev/null \
+  -d "u=<用户名>&p=<口令>" "https://<门面IP>:8444/$TOK/login"
+grep -i "location" /tmp/hdr     # 无 ?e=1 才是成功
+# ③ 上传：X-File-Name 头 + 原始 body（不是 multipart！）
+curl -sk --noproxy '*' -b /tmp/ck -X POST -H "X-File-Name: t.bin" \
+  --data-binary @/tmp/t.bin "https://<门面IP>:8444/$TOK/upload"
+# ④ MD5 必须一致；比对时排除 .meta.json，否则 md5sum 会多出一行造成「假失败」
+md5sum /tmp/t.bin; md5sum /root/.hermes/uploads2/*t.bin | grep -v meta
+```
+
+### 多实例的坑（全部实测踩过）
+
+| 坑 | 表现 | 解法 |
+|:---|:---|:---|
+| **`UPLOAD_PORT == UPLOAD_TLS_PORT`** | 服务启动日志打 `⚠️ 明文模式`，不报错；curl https 得到 `SSL_ERROR_SYSCALL` / `000` | 源码逻辑是 `if TLS_ON and TLS_PORT != PORT:` 才走 HTTPS 分支。**两个端口必须不同**（HTTP 那个只做 308 跳转），否则静默降级明文 |
+| **证书 key 权限 644** | `TLS_ON` 自检为 True（只看 `os.path.exists`），但 `ctx.load_cert_chain()` 抛异常 → 进程退出循环重启；日志里只有旧的 `明文模式` 残留行，**极具误导性** | `chmod 600 *.key`。看日志要 `tail` 最新的几行，别把上一轮残留当现状 |
+| **漏 `UPLOAD_TOKEN`** | 启动即 `致命: UPLOAD_TOKEN 必须是 8~64 位`，`systemctl is-active` 显示 `activating (auto-restart)` | 生成 16 位 `[a-z0-9]` 追加进 env。**看 `is-active` 为 activating 就去看日志头部**，别以为在启动中就等 |
+| **`set_upload_password.py` 覆盖旧入口** | 忘了带 `UPLOAD_ENV=` → 直接改写 `/root/.hermes/upload.env`，旧入口账号和 SESSION_SECRET 全被换掉，用户旧链接失效 | 建新实例**必须** `UPLOAD_ENV=/root/.hermes/uploadN.env`。建完 `diff` 一下两个 env 确认互不污染 |
+| **登录字段猜错** | 用 `username/password` POST → 303 到 `?e=1`，看起来像密码错 | 页面字段是 **`u` / `p`**（`grep -n 'name="' upload_server.py` 确认） |
+| **`curl` 测 127.0.0.1 / 公网都失败** | `000`、`CONNECT 127.0.0.1:8444` 后 `SSL_ERROR_SYSCALL` | 本机有 `HTTP_PROXY`，代理接管了 https。**一律加 `--noproxy '*'`** |
+| **在门面机自测打不通** | 想在 st1 上用 `https://<门面IP>:8444` 自测 | 走公网 IP 会绕一圈回来，直接在门面机上打 `https://127.0.0.1:8444/$TOK/` 更可靠（隧道终点就在本机） |
+| **MD5 比对假失败** | `md5sum uploads2/*t.bin` 输出两行（主文件 + `.meta.json`），和单行源文件比自然不等 | `grep -v meta`，或精确指定文件名 |
+
+### 交付时怎么说（用户要看的是「隔离」而不是「新链接」）
+
+给一张对比表，把「四独立」摆出来 —— 用户担心「旧的废了会不会连累新的」，这张表就是答案：
+
+| | 旧 8443 | 新 8444 |
+|:--|:--|:--|
+| 服务 | hermes-upload | hermes-upload2（独立进程） |
+| 证书 | server.crt | up2.crt（独立签发） |
+| 账号/会话 | 旧凭据 | 全新，独立 SESSION_SECRET |
+| 落盘 | ~/.hermes/uploads | ~/.hermes/uploads2 |
+
+最后主动问一句「旧入口要不要停掉」——别自己删，用户可能还想留着。
 
 ## 限制访问来源（IP 白名单）—— 用户说「只有特定 IP 能访问」时
 

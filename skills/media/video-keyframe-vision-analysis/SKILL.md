@@ -96,6 +96,28 @@ done
 # 再 for n … 逐支调 faster-whisper，打 "=== TRANSCRIPT CLIP n ===" 分隔
 ```
 
+### ⚡ 单趟解码优化（2026-10-11 实测：8 支共 758s 只花 ~5 分钟，别再跑两趟）
+
+「定时帧」和「场景帧」如果各起一次 ffmpeg，**每趟都要完整解码一遍**，成本翻倍。
+用 `filter_complex split=2` 一趟出**定时帧 + 场景帧 + 16k 单声道 wav**：
+
+```bash
+ffmpeg -y -v error -i "$f" \
+  -filter_complex "[0:v]split=2[a][b];[a]fps=1/8,scale=480:-1[t];[b]select='gt(scene,0.35)',scale=480:-1[s]" \
+  -map "[t]" $D/$n/t_%03d.jpg \
+  -map "[s]" -vsync 0 $D/$n/s_%03d.jpg \
+  -map 0:a -vn -ac 1 -ar 16000 -c:a pcm_s16le $D/$n/audio.wav
+```
+
+⚠️ **HEVC 源上这条会翻车**：实测 8 支里 **2 支 HEVC 全部报
+`[vost#1:0/mjpeg] Could not open encoder before EOF / error code: -22` 且 `s_*.jpg` 为 0**，
+6 支 h264 全部正常。判据 —— 拿到 `s=0` 时先 `ffprobe` 看 codec：
+
+| 源编码 | 单趟 split | 处理 |
+|:---|:---|:---|
+| h264 | ✅ 正常出定时帧+场景帧 | 直接用这条，快一倍 |
+| hevc | ❌ 场景帧 mjpeg encoder -22，输出 0 张 | **定时帧照常有**；场景帧要么单独再跑一趟，要么直接放弃（固定机位口播片场景帧本来就没用，见坑表） |
+
 **2 核机器上的实测耗时与坑（5 支 × 96s 1080p HEVC 10bit）：**
 
 | 现象 | 原因 | 做法 |
@@ -272,6 +294,8 @@ for s in segs: print("[%5.1fs] %s" % (s.start, s.text.strip()))
 |:---|:---|:---|
 | **拿拼图让大模型读** | 4×4 contact sheet 被读成"只有左上角一格有图，其余全白"，随后长篇自我怀疑、瞎猜 | **不做拼图**；文字走 OCR，视觉走单帧 |
 | **用视觉模型判断「人是谁 / 是男是女」** | 2026-09-29 实测：同一位女主讲人被两次判读为"a man in glasses, black shirt, short dark hair"，且语气很肯定 | **身份/性别一律以用户为准，别写进报告**。视觉只回答「画面里有什么/构图/手在做什么」；人物身份、姓名、性别这类字段**直接问用户**。误判一次就等于向用户输出了错误事实 |
+| **用视觉模型判「包型号 / 产品型号」** | 2026-10-12 实测：同一帧同一问题，4 次调用给出 Lindy / Bolide / Kelly / Birkin 四种答案（且有框选后仍自相矛盾）；模型还会把整段内心推理（"We need answer… let me inspect…"）原样吐出 | **型号=品牌名级事实，错一个就是投放事故**。判读不可靠就不要写进表——**留空 + 列为待确认项抛给用户**。配文改用中性锚点（`this bag` / `the handle` / `the leather`）。可作辅助线索的只有：ASR 里的型号口误（"an Indie bag" ≈ "a Lindy bag"）+ OCR 到的字幕词，但仍需用户拍板 |
+| **多选题式提问能救回弱模型** | 自由描述必翻车，但「Which of these 4 styles matches — A/B/C/D? Letter:」这种**封死输出空间**的问法，回答会干净得多（实测同帧从千字独白变成 "C. It has two top handles and a zipper all around the top."） | 需要判断类结论时**一律改成多选/二选一**，别要开放描述 |
 | **tesseract 装不上** | `dnf install tesseract` → `Failed to download metadata for repo 'epel-modular'`（mirror 全挂） | 用 **rapidocr-onnxruntime**（纯 pip，模型自带，装完离线可用） |
 | **whisper tiny 错听品牌名/数字** | tiny: `$400,000`、`picketing bag`、`hummus bag`；base: `$400 or $500`、`Picotin`、`Hermès` | **默认用 base**；转写完**必须列一张"待用户确认"表**（品牌名/厂名/数字错一个大意就废） |
 | **fps=`1/N` 与 drawtext** | `No such filter: 'drawtext'`（这个 ffmpeg 静态版**没编 libfreetype**） | 抽帧只用 `fps=1/N` / `scale` / `tile`；**别用 drawtext 加帧号**，顺序靠文件名 |

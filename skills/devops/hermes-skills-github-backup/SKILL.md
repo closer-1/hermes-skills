@@ -49,23 +49,7 @@ is_bundled = (fm_name(skdir) or skdir.split('/')[-1]) in bundled_set
 ```
 另外：**分类级 `DESCRIPTION.md`（apple/、creative/、mlops/ 等）不是 skill**，只按「含 SKILL.md」筛目录即可自动排除。
 
-### ⚠️ 关键坑（2026-10 实测）：manifest 名 ≠ skill 目录名！
-
-很多 bundled skill 的 **frontmatter `name:` 与目录名不同**，manifest 的键用的是 frontmatter name。**只按目录名过滤会漏掉一大批 bundled，把它们误当自研备份进仓库**：
-
-| 目录名 | manifest/frontmatter 名 |
-|---|---|
-| `mlops/models/audiocraft` | `audiocraft-audio-generation` |
-| `mlops/cloud/modal` | `modal-serverless-gpu` |
-| `mlops/inference/gguf` | `gguf-quantization` |
-| `mlops/inference/vllm` | `serving-llms-vllm` |
-| `mlops/evaluation/lm-evaluation-harness` | `evaluating-llms-harness` |
-| `mlops/models/segment-anything` | `segment-anything-model` |
-| `mlops/models/stable-diffusion` | `stable-diffusion-image-generation` |
-| `mlops/training/peft` | `peft-fine-tuning` |
-| `mlops/training/trl-fine-tuning` | `fine-tuning-with-trl` |
-
-**正确做法**：对每个含 `SKILL.md` 的目录，读其 frontmatter `name:` 字段，拿它跟 manifest 的名字集合比对（manifest 的键 = frontmatter name）。这样 bundled 命中率才准。实测一次：目录名过滤放进去 9 个 bundled，改用 frontmatter name 后全部正确跳过（跳过数 57→66）。
+实测效果：用目录名过滤时放进去 9 个 bundled，改用 frontmatter name 后全部正确跳过（跳过数 57→66）。
 
 **另**：仓库里可能**已经**存在早期误备份进去的 bundled skill（本次看到 `github/github-auth`、`research/arxiv`、`mlops/*` 等）。发现后**不要顺手更新它们**，也别删（除非用户要求）；只把该备份的自研 skill 同步好即可。
 

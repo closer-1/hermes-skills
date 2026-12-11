@@ -32,6 +32,9 @@ description: 针对海外广告投放/独立站操盘岗位的简历重构与升
 - bullet 用 `▪ ` 着金色 + label 用藏青色加粗
 - 字号：正文9.5pt、姓名22pt、分节标题11.5pt
 
+### ⚠️ 文件持久化（踩过的坑，必读）
+`~/.hermes/cache/documents/` 是**临时缓存目录，会被清理**。所有生成的 docx / 个人档案 md 曾放在这里，2026-10-07 一次清理后全部消失（用户要求"忘记履历"选A档只删文件，但之后连原件也找不回）。**生成任何简历文件后立刻另存到 `~/.hermes/data/resume/` 等非缓存目录**，再交付。恢复素材的唯一途径是 session_search 翻历史会话。
+
 ### 环境陷阱（重要）
 - 系统 `python3` = python3.6 已装 python-docx，但 **`pip`/`pip3` 命令不存在**，`execute_code` 沙箱也无 docx → 验证脚本必须用 `python3 -c` 跑，不能 `pip install docx`，也别在 execute_code 里 import docx。
 - **docx→PDF 转换（重要环境坑）**：yum/dnf 镜像源被代理拦截（请求被劫持到 127.0.0.1，alinux3-updates/epel 均 503/截断）→ **装不上 LibreOffice**，无法用 headless 转 PDF，也无法渲染数页数。唯一可行路径：`/root/.hermes/hermes-agent/venv/bin/python`（Python 3.11，可装 fpdf2+Pillow）+ 下载 **TTF 格式中文字体**（fpdf2 不支持 OTF/CFF，思源黑体 .otf 不可用，需 TTF/ttc；GitHub raw 可能被拦，注意下载文件魔数校验）。用户本地用 Word/WPS「另存为 PDF」最省事保险。

@@ -55,6 +55,44 @@ wget -qO- --header="User-Agent: $UA" "https://www.instagram.com/USERNAME/" \
 - `syd` = 悉尼（澳洲）
 - `gru` = 圣保罗（南美）
 
+### 第一步补充：用登录 cookie 批量「找同行 + 拿粉丝数」（2026-10 实测）
+
+有登录 cookie 时（本机 `~/.hermes/cookies/instagram_cookies.json`，含 `csrftoken`/`sessionid`/`ds_user_id`），
+可**按关键词批量搜同行账号**再批量拿粉丝数，比手查快一个量级。
+
+**A. 关键词搜账号 —— topsearch API（本机实测唯一好用的搜索端点）**
+```bash
+CSRF=$(python3 -c "import json;print(json.load(open('/root/.hermes/cookies/instagram_cookies.json'))['csrftoken'])")
+# sessionid / ds_user_id 同理取出；移动端 UA + 下面这组头是必须的
+curl -s -m 20 --proxy http://127.0.0.1:10809 \
+  -A "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1" \
+  -H "Cookie: csrftoken=$CSRF; sessionid=$SESSION; ds_user_id=$DS" \
+  -H "X-CSRFToken: $CSRF" -H "X-IG-App-ID: 936619743392459" -H "X-Requested-With: XMLHttpRequest" \
+  "https://www.instagram.com/web/search/topsearch/?context=blended&query=KEYWORD&count=20"
+```
+返回 `users[].user`：`username` / `full_name` / `pk`。多关键词轮搜 + `username` 去重 = 快速铺同赛道账号池（每请求 sleep 1.5s）。
+
+**B. 批量拿粉丝数 —— profile 页 OG meta（实测最稳）**
+```bash
+curl -s -m 15 --proxy http://127.0.0.1:10809 -A "<移动UA>" -H "Cookie: $COOK" \
+  "https://www.instagram.com/USERNAME/" | grep -oE 'og:description" content="[^"]+"'
+# → "34K Followers, 142 Following, 16 Posts - See Instagram photos and videos from NAME (@username)"
+```
+正则 `([\d.,]+[KM]?)\s*Followers` 提数；用 `xargs -P 8` 并行一次刷 40+ 个。
+
+**⚠️ 三个死路（别浪费时间，2026-10 实测）**
+| 端点 | 结果 |
+|---|---|
+| `www.instagram.com/api/v1/users/web_profile_info/?username=` | **429 限流**（且常返回 404 HTML 页） |
+| `i.instagram.com/api/v1/users/{pk}/info/` | **403**（app UA 也不行） |
+| profile 页内嵌 JSON（`"biography":"…"`） | **取不到**（IG 已前端渲染，页面里没有 per-profile 数据） |
+→ **完整 bio / 外链目前只能靠浏览器渲染，或让用户提供**；`og:description` 只给 粉丝/关注/帖子数 + 昵称，**无完整 bio**。
+
+**账号关联风险**：本机 cookie 是监控用号；**产品号（yikenwan / bagking668 等）绝不能拿来搜/看竞品** → 会关联封号。
+
+### 关键词找同行的实战经验（2026-10）
+查「华语 AI知识付费」类同行时实测：中文关键词（`AI变现`/`AI副业`/`AI搞钱`）直出的是**东南亚华人盘（马来西亚/新加坡）**，且这批账号**几乎全是 0–84 粉的小号** → 说明华语 AI课靠 **FB广告+私域**，不靠 IG 自然流量（与英文盘 `faceless`/`ai side hustle` 有 3万+粉真号形成对比）。**"同行在 IG 上有没有量"本身就是判断该赛道获客方式的一条证据。**
+
 ### 第二步：检查账户是否存在
 
 **方法一（快速检查）：**

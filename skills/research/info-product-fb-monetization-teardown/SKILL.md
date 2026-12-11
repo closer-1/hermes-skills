@@ -95,11 +95,29 @@ Ad Library 里抓到本赛道头部 **Iman Gadzhi** 的广告卡片原文：
 
 **一句话对照**：**"高客单·私域成交" = 新马华人盘 + WhatsApp；"低客单·落地页成交" = 英文盘 webinar/quiz 打法。**（若一家公司同时招这两类投放，说明两个盘都想吃。）
 
+## 六点八、YouTube 侧实测（2026-10，A+B 调研）
+
+> 怎么用 yt-dlp 拉频道数据 + 顺视频描述扒漏斗 → 见技能 `youtube-competitor-channel-recon`。下面是结论。
+
+- **英文盘 = YouTube 双轨制**：官方号发干货立信任 + 联盟号做《XXX Review / Is XXX a Scam?》吃搜索流量。**官方号往往很小**（MasterlyAI 无官方号、FacelessReels 仅 656 粉），量全在联盟号。
+- **中文盘（新马华人）FB 广告主 = YouTube 零踪迹**：aigoal / freedombusiness.io / 策浪 / Chalette 全部无号，彻底 FB→WhatsApp 私域。（Funexgen 有个播放 200 的自嗨号，忽略。）
+- **中文 AI 搞钱内容在 YouTube 上是另一拨人**（台湾/海外华人）：小船 734K、澳洲Henry 630K、七七行銷筆記 243K、盈夏AI轻创业 45.5K —— 与 FB 广告主非同一批。盈夏用 **Teachable** 卖 1v1。
+- **英文盘标准漏斗（实测定价）**：
+  ```
+  YouTube/FB广告 → 免费钩子(masterclass/workbook/quiz) → 邮件序列/预约电话(Calendly) → 高价课 $297~$2,997
+  ```
+  - ALGO Online Retail：ClickFunnels「Secret Order Page」，**$2,997**（或 6×$579），价值堆到 $4,882
+  - Fiction Profits Academy/Karla Marie：免费 masterclass(fpaworkshop.com) → Calendly 预约电话 → 高价 program + 白标软件
+  - Shelby Sapp：免费 workbook → 申请制 She Sells Academy
+  - Jake Setterlun：purpleoceanoffer **$17** → Skool 社群 **$17/mo**（1k 会员）→ 申请制 mentorship
+- **工具类（非课）**：`联盟 review 视频 → 订阅 $19.99~$39.99/mo`（MasterlyAI：7天$5.99/4周$19.99/12周$39.99）。
+
 ## 七、可抄的 3 点
 1. **别只卖一次性课** → 上**月费制**（现金流 + 复购）。
 2. **内容里嵌联盟** → 推荐任何工具都挂返佣链接，选 recurring 高的（GoHighLevel 40%、HeyGen 35%）。
 3. **"折扣清单"当卖点** → 既提升会员价值感，又自动产生返佣（一鱼两吃）。
 
 ## 相关技能
+- `youtube-competitor-channel-recon` — YouTube 侧反查频道 + 扒「YouTube→落地页→高价课」漏斗的完整命令流
 - `fb-ad-library-competitor-teardown` — 怎么在 Ad Library 找到这些广告主
 - `high-ticket-ip-lead-gen-douyin` — 国内同类"高客单 IP 获客"方法论

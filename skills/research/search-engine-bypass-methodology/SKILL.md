@@ -213,7 +213,7 @@ curl -sS -m 40 --proxy http://127.0.0.1:10809 -A "$UA" -L \
 
 ### 第三梯队补充 C：电商站「价格回收」—— 别抓 HTML，抓 JSON（2026-09-28 实测）
 
-**发现店铺域名之后，取价格不要解析 HTML，直接打 Shopify 的 JSON 端点。** 一次请求拿到全店 250 个商品的价格 + 全部变体 + 库存状态，比爬分类页快一个量级。
+**发现店铺域名之后，取价格不要解析 HTML，直接打 JSON 端点。** ⚠️ **2026-10-06 补：电子烟/消费品站多数不是 Shopify —— `products.json` 一律 404。先试 WooCommerce Store API** `GET https://<域名>/wp-json/wc/store/products?per_page=100&search=<关键词>`（返回 list：`{name, prices:{price,currency_code}, permalink}`，无 key），命中的站远超 Shopify。两者都 404/空再退回抓 `/?s=<关键词>` HTML。Shopify 端点一次请求拿全店 250 个商品的价格 + 全部变体 + 库存状态，比爬分类页快一个量级。
 
 ```bash
 GUA="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
@@ -228,7 +228,23 @@ curl -s --max-time 40 --proxy http://127.0.0.1:10809 -A "$GUA" -L \
 - 变体名常直接是口味/颜色 → 一次拿到完整 SKU 矩阵
 - 实测：`buyrelx.com` 4.0MB / 250 商品；`t-vape.com` 3.8MB / 216 商品，两者同款不同价（¥389 vs ¥389、套装 ¥429 vs ¥419）可直接比价
 
-**坑**：`<店名>.myshopify.com/products.json` 用自定义域名的店一律 404 —— **必须打店铺自己的域名**。非 Shopify 站（WooCommerce 用 `/wp-json/wc/store/products`、Angular SPA 抓不到）直接跳过，别纠缠。
+**坑**：`<店名>.myshopify.com/products.json` 用自定义域名的店一律 404 —— **必须打店铺自己的域名**。非 Shopify 站先试 **WooCommerce Store API**（2026-10-06 实测：BANG 系全线 12+ 个站
+`/products.json` 全 404、但 `/wp-json/wc/store/products?per_page=100` 全 200 直出商品+价格，
+比 Shopify 端点命中率还高）；Angular SPA 抓不到，直接跳过别纠缠。
+
+```bash
+GUA="Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+curl -s --max-time 40 --proxy http://127.0.0.1:10809 -A "$GUA" -L \
+  -o /tmp/prod.json "https://<店铺域名>/wp-json/wc/store/products?per_page=100"
+# 返回: [{"name":..., "prices":{"price":"1399","currency_code":"USD"}, ...}]
+# 指定型号: ?per_page=50&search=<urlencode 关键词>
+```
+
+⚠️ 这类站的 price 大多是 **B2B 批发口径**（USD/EUR 整箱价 + MOQ/卸売），
+写进「零售价」列前先 `grep -ciE "MOQ|wholesale|卸売|bulk"` 首页判性质。
+⚠️ 用 Python `subprocess` 抓这类站，响应可能**非 UTF-8**（0xa5 等字节）→
+`subprocess.run(..., stdout=PIPE)` 后再 `.decode("utf-8","replace")`，
+**别用 `universal_newlines=True`/`text=True`**，否则 `UnicodeDecodeError` 中途炸掉整批抓取。
 
 **多站点比价时的字段纪律**：只记「页面实证值」，把币种、规格（ml / 尼古丁浓度 / 口数）一起抄。不同站的 SKU 规格常不一致，不比规格只比数字会得出错误结论。
 

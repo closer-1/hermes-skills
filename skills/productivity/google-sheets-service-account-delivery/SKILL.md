@@ -1,7 +1,7 @@
 ---
 name: google-sheets-service-account-delivery
-description: 用 Service Account 把数据交付到 Google Sheets（用户说"建个 Google 表"/"写进表格"/"导出到表格"时用）。核心红线：该 GCP 项目的 Drive API 未启用，gspread 的 create()/share() 必 403，所以只能写进用户已有权限的工作簿并新建 tab 或往既有表追加行。含 gspread 5.9 + Python 3.6 的写法、幂等去重追加、单元格内 =IMAGE() 活二维码、RAW/USER_ENTERED 取舍、gid 纪律、读取回验、加密凭据类表格的脱敏规范。
-tags: [google-sheets, gspread, service-account, drive-api, data-delivery, google-api]
+description: 用 Service Account 把数据交付到 Google Sheets（用户说"建个 Google 表"/"写进表格"/"导出到表格"/"把 xlsx 搞进表格"时用）。核心红线：该 GCP 项目的 Drive API 未启用，gspread 的 create()/share() 必 403，所以只能写进用户已有权限的工作簿并新建 tab 或往既有表追加行。含 gspread 5.9 + Python 3.6 的写法、幂等去重追加、=IMAGE() 在本机必然 #REF! 的实测结论与降级方案（HYPERLINK/Drive 原生导入）、xlsx 带图带合并单元格的完整搬运管线（openpyxl 抽取 → JSON → gspread 写入 → 版式一次 batch）、图床选型、RAW/USER_ENTERED 取舍、gid 纪律、读取回验、加密凭据类表格的脱敏规范。
+tags: [google-sheets, gspread, service-account, drive-api, data-delivery, google-api, xlsx-conversion, images]
 difficulty: intermediate
 ---
 
@@ -266,6 +266,33 @@ Or message us on WhatsApp:
 `USER_ENTERED` 会把 `+1 605 900 2846` 当公式解析而**报错或改写**。
 这类列**一律 `value_input_option="RAW"`**，写完用 `value_render_option="FORMULA"` 读回，断言 `'+1 605 900 2846' in cell` 才算过。
 
+### ⚠️ 读配额 60 次/分钟 —— 别在循环里逐行 `row_values()`（2026-10-11 实测翻车）
+
+```
+429 RESOURCE_EXHAUSTED: Quota exceeded for quota metric 'Read requests'
+... quota_limit_value: 60, 'ReadRequestsPerMinutePerUser'
+```
+
+为了「列一下每行是什么」而写 `for i in range(...): ws.row_values(i)` = **每行一次 API 调用**，
+扫 30 行就撞爆 60/min 上限（尤其在刚做过多次读写之后）。
+
+```python
+# ❌ 逐行 = N 次请求
+for r in range(2, 60):
+    print(ws.row_values(r))
+
+# ✅ 一次拿整个区间，本地切片
+data = ws.get("A1:H60")                      # 1 次请求
+for i, row in enumerate(data, 1):
+    if any(str(c).strip() for c in row):
+        print(i, "|", row[0], "|", row[1])
+
+# ✅ 回验同理：一次 get，别循环
+data = ws.get("A31:H40", value_render_option="FORMULA")
+```
+
+配额按**分钟**滑动，撞上了就等 60 秒再重试（不是代码问题）。
+
 ### 验收入库：读取回验（必做）
 
 写完**读一次**再回复用户，防止「写了个空壳」：
@@ -343,7 +370,8 @@ Sheets API **没有**插入图片的能力（只能走 Drive/UI 手动）。唯�
 | 用 `ENCODEURL(单元格)` 引用同表数据 | **改了源单元格，二维码自动跟着变**，不用重贴图 —— 用户后面改链接不会失效 |
 | 必须 `USER_ENTERED` | 否则存成纯文本 |
 | 行高要放大 | 否则二维码显示不出来：`{"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "ROWS", "startIndex": n-1, "endIndex": n}, "properties": {"pixelSize": 160}, "fields": "pixelSize"}}` |
-| ⚠️ 第三方服务会看到被编码的内容 | 这里是节点链接（≈访问凭据）。交付时**主动说明**「二维码走的是 api.qrserver.com，链接会经过它」，并给用户「介意就清空 G 列」的选项 —— 别默默用 |
+| **`=IMAGE()` 一律 #REF!** | 任何公开图床都不行，写在表里用户也清不掉 | 降级 `HYPERLINK`，或让用户启用 Drive API 走原生 Sheet 导入（见下节） |
+| 第三方服务会看到被编码的内容 | 这里是节点链接（≈访问凭据）。交付时**主动说明**「二维码走的是 api.qrserver.com，链接会经过它」，并给用户「介意就清空 G 列」的选项 —— 别默默用 |
 
 ### 回验要换 render option（默认看不到公式）
 
@@ -354,6 +382,71 @@ ws.get("A1:K3", value_render_option="FORMATTED_VALUE")  # 显示值，确认数�
 
 配套可复用脚本：`/root/.hermes/scripts/append_nodes_to_sheet.py`（追加行 + IP 去重 + 活二维码 + 行高）。
 
+### 🔴 `=IMAGE()` 在本机环境下**整体不可用**（2026-10-22 实测，别再试第二个图床）
+
+用户要求「把这个 xlsx 搞到 Google Sheet 里、图片别丢」时，`=IMAGE(url)` 是**死路**：
+
+```
+UNFORMATTED_VALUE -> '#REF! (Please use a desktop web browser to allow access to fetch
+data from external urls.)'
+```
+
+| 事实 | 说明 |
+|:---|:---|
+| 任何外部 URL 都一样 | imgur / catbox / litterbox / tmpfiles **四个图床全部 #REF!** —— 不是图床问题，是 Sheets 对这个 workstations 拒绝抓外部 URL |
+| **用户在电脑上打开也清不掉** | 这是持久化的错误结果，不是浏览器渲染问题。别骗用户「你在 PC 上打开就好了」 |
+| `FORMATTED_VALUE` / `gviz` 都显示 `#REF!` | 只有 `FORMULA` 能看到公式本体，所以回验务必用 `FORMULA` + `UNFORMATTED_VALUE` 两个都读 |
+| `mergeStrategy: MERGE_ROWS` 也不存在 | `repeatCell` 没有这个字段 → 400 `Unknown name "mergeStrategy"`（那是粘贴行为，不是单元格格式） |
+
+**替代方案（按优先级）**：
+
+1. **Drive API 启用后上传原生 Sheet**（最干净，图片是真正的浮层图）
+   - GCP 控制台给 `psychic-timing-475113-f6` 开 Drive API（用户点一次，2 分钟生效）
+   - 然后 `POST https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart`，
+     meta 里 `"mimeType": "application/vnd.google-apps.spreadsheet"` +media part 用 xlsx mime
+     → **xlsx 在导入时转换，图片作为 illustration 保留下来**
+   - ⚠️ 走 `uploadType=media` 传**图片字节**找"图床"是行不通的：SA 存储配额 0，必 403
+2. **图片列降级成超链接**：`=HYPERLINK("<url>","View 2")` —— 点开新标签页看图。数值/价格/版式全部保真，只是图不在格子里
+3. 让用户自己在 PC 上把图贴回去
+
+交付时**必须在第一条消息里就说清楚**走了哪条、代价是什么，别交付完等他发现点不开。
+
+### 图床选型（临时链接也可，但要挑对）
+
+| 服务 | 结论 |
+|:---|:---|
+| **litterbox.catbox.moe**（`time=72h`） | ✅ 唯一稳定能用的。API 在 `/resources/internals/api.php`，字段 `reqtype=fileupload&time=72h&fileToUpload=@f`，**返回纯文本 URL** |
+| catbox.moe 永久 | ❌ `412 Invalid uploader`（服务器 IP 被拉黑，换 UA 无用） |
+| imgur `Client-ID 546c25a59c58ad7` | ⚠️ 前几张能传，很快就 `429 Too Many Requests`。不适合批量 |
+| uguu.se | ⚠️ 能传，但**链接立即失效**（域名在 h./n. 之间轮换），写完读回全 `#REF` |
+| 0x0.st / tmpfiles / sm.ms / freeimage | ❌ 关闭上传 / 需要 key |
+
+先缩图再传：`PIL` 缩到长边 ≤900px、JPEG q85，体积从 8MB 降到 ~20KB。
+
+### ⚠️ `mergeCells` 一次失败 = 整批回滚，且"unmerge 再 merge"是死循环
+
+实测连环坑：
+
+```
+Invalid requests[3].mergeCells: You must select all cells in a merged range to merge or unmerge them.
+```
+
+- `batch_update` 里**任何一个请求非法，整批都不生效**（前面的也不算）→ 拆分成单个请求重试是对的，但会**撞 60/min 写配额**
+- 上一轮已经合过一部分后，**再发 mergeCells 就报上面那句**；先 `unmergeCells` 再 `mergeCells` 依然报 → **不要做「先拆再合」的修复循环**，会无限失败
+- 结论：**一个 tab 只跑一次版式**。写内容（1 次）+ 版式（1 次 batch）= 2 次写调用，稳在配额内
+- 行高/列宽合并成**连续等值区间**再发，`Ares` 那种 161 个请求能压到 43 个
+
+可复用脚本（都在 `/root/.hermes/scripts/`）：
+
+| 脚本 | 跑在 | 作用 |
+|:---|:---|:---|
+| `xlsx_extract.py` | `/opt/miniconda3/bin/python` | xlsx → JSON（值矩阵 + merges + 行高列宽 + 图片锚点），顺带裁掉 `max_column=637` 这类幽灵尾列、导出缩好的 jpg |
+| `gs_push.py` | `/usr/bin/python3` | JSON → 新 tab（写值 + 传图 + 基础版式） |
+| `gs_finish.py` | `/usr/bin/python3` | 幂等补版式：行高/列宽按连续区间压缩 + 冻结 + 换行居中，一次 batch，429 自动等待重试 |
+
+⚠️ 两个 python 环境的依赖是**互补**的：`/opt/miniconda3/bin/python` 有 openpyxl+PIL 没 gspread；
+`/usr/bin/python3` 有 gspread 没 PIL。**必须分两步跑，用 JSON 当交接格式**。
+
 ## 🔴 红线三：含凭据的表格只放客户端参数
 
 给的是**节点/账号清单**这类表时：
@@ -362,10 +455,66 @@ ws.get("A1:K3", value_render_option="FORMATTED_VALUE")  # 显示值，确认数�
 - ❌ **不放：服务端 privateKey、API Token、面板密码以外的后台密钥**
 - 表尾加一段「说明」区，写清「本表不含服务端私钥（客户端不需要，且泄露=可被冒充）」
 
-## Python 3.6 / gspread 5.9 的坑
+## 🔴 红线零：必须用 `terminal` 跑 `/usr/bin/python3` 脚本，别用 `execute_code`（2026-10-16 实测）
+
+**症状**：在 `execute_code` 沙箱里 `gc.open_by_key(...)` 报
+`ConnectTimeoutError: Connection to oauth2.googleapis.com timed out (connect timeout=120)`，
+重试 4 次后整个脚本 300s 超时被杀。但同一时刻在 `terminal` 里
+`curl -x http://127.0.0.1:10809 https://oauth2.googleapis.com/token` 只要 **0.1s** 就返回 404（=通）。
+
+**结论**：**沙箱里的 requests 不走 `HTTP_PROXY` 环境变量**（或走了但连接被沙箱网络层挂住），
+Google 直连又被封。→ **凡是 gspread 读写，一律写成 `.py` 文件、用 `terminal` + `timeout N /usr/bin/python3 xxx.py` 跑**。
+
+```bash
+# ✅ 正解：写文件 → terminal 跑
+cd /root/.hermes && timeout 120 /usr/bin/python3 scripts/my_sheet_task.py
+```
+
+脚本开头**显式再设一次代理**（别只依赖环境变量）：
+
+```python
+import os
+for k in ["HTTP_PROXY","HTTPS_PROXY","http_proxy","https_proxy"]:
+    os.environ[k] = "http://127.0.0.1:10809"
+```
+
+**先跑 5 秒探针确认通路**（省得写完一屏代码才撞超时）：
+
+```bash
+curl -s -o /dev/null -w "sheets=%{http_code} time=%{time_total}s\n" --max-time 20 \
+  -x http://127.0.0.1:10809 \
+  https://sheets.googleapis.com/v4/spreadsheets/<SID>
+# 期望：403（无 auth 头，但端点活着）+ time < 1s。若 000/超时 → 代理或 Xray 有问题，先修网络
+```
+
+## ⚠️ `/usr/bin/python3` 上的 gspread 是 3.x API，不是 5.9（2026-10-16 实测）
+
+`/usr/bin/python3 -c "import gspread; print(gspread.__version__)"` 打印 **5.9.0**，
+但 `ws.update()` 的**关键字签名是老 3.x 的**，传新版 kwargs 会直接 `TypeError`：
+
+```python
+# ❌ 报错 TypeError: update got unexpected keyword arguments: ['values', 'range_name']
+ws.update(values=rows, range_name="A41", value_input_option="RAW")
+
+# ✅ 位置参数（跨版本都稳）
+ws.update("A41", rows)
+```
+
+| 别用（新版 kwargs） | 用（位置参数，最稳） |
+|:---|:---|
+| `ws.update(values=..., range_name=...)` | `ws.update("A41", rows)` |
+| `ws.update(range_name="A41", values=rows)` | 同上 |
+
+`value_input_option` 这里也不接（老签名无此 kwarg）→ 需要保真数字/`+`开头文本时，
+改用 `ws.update("A1:M40", rows, value_input_option="RAW")` 若报错，就退回位置参数并把数字强制成文本（前导 `'`）。
+**写完必读回验**，确认数字没被 Sheets 改写。
+
+## Python 3.6 / gspread 的坑
 
 | 坑 | 表现 | 解法 |
 |:---|:---|:---|
+| `execute_code` 沙箱写表 | oauth2/googleapis 连接超时 120s → 脚本 300s 被杀 | **改用 `terminal` 跑 `.py`**（见红线零） |
+| `ws.update(kwargs)` | `TypeError: unexpected keyword arguments` | 用位置参数 `ws.update("A41", rows)` |
 | `subprocess.run(capture_output=True)` | `TypeError: __init__() got an unexpected keyword argument` | Py3.6 没有，用 `stdout=subprocess.PIPE` 再 `.decode()` |
 | `gc.http_client` | 不存在（那是 gspread 6.x） | 用 `gc.session` 发原生请求 |
 | 工具层脱敏 | 长随机串/密码在终端回显被打码 | 分片打印，或直接从已知 JSON 重新编码 |
@@ -379,13 +528,33 @@ ws.get("A1:K3", value_render_option="FORMATTED_VALUE")  # 显示值，确认数�
 |:---|:---|
 | 结构 | **8 列**：日期(美东) · 视频(时长) · **文案+标签（同格）** · 评论钩子 · 发布时间 · 北京时间 · 状态 · 优化后文案(卖包版) |
 | 布局 | 横向；**批次之间留 1 个空行**；数据区下方挂「说明」区（= 用户的 changelog） |
-| 批次编号 | **连续递进、用 ⑰⑱⑲⑳ 这类序号**（截至 2026-10-02 已排到 ㉑）。新批次接着上一批往下编，别重头数 |
+| 批次编号 | **连续递进、用 ⑰⑱⑲⑳ 这类序号**。⚠️ 20 以后换码位：**㉑=U+3251 / ㉒=U+3252 / ㉓=U+3253**（继续 ㉔㉕…）。2026-10-09 已排到 **㉓**（1009 系列 Constance 18）。别误用 ①(U+2460) 当批次号 |
+| 行样式 | 数据行**只有 A 列（日期）有底色+加粗**（近期批次=淡紫 rgb(0.92,0.82,0.96)；最早一批=灰 0.94），B~H 白底。新行插完用 **copyPaste `PASTE_FORMAT`**：source=最后一条现有数据行（如第 25 行）→ dest=新插入的行，一行格式平铺到 N+1 行，省得手拼背景色 |
 | 追加方式 | `insertDimension` 插在「说明」区**之前**（+1 行分隔空行）；`update` 范围**只写 N 行数据**，把分隔空行算进去会报 `400 tried writing to row [..]`（已实测翻车） |
 | 说明区 | 追加一条「这批是什么」（批次来源、CTA 排布、改写说明、待核项）——别让用户一周后自己猜 |
 | 发布时间 | 美东 20:00–23:00 发 = 北京时间**次日** 08:00–11:00；每条隔 1 天 |
 | CTA 排布 | **1:4** —— 前 3 条不带私信 CTA，只有收口条带 |
 | ⚠️ 时令 | 11/1 美国转冬令时后，北京对应时间**整体后推 1 小时** |
 | 文案格 | 含 `+1 605 …` 电话行 → **必须 `RAW`**，写完用 `value_render_option="FORMULA"` 断言号码保真 |
+
+## 表格溯源：用户问「这个表格/tab 是谁让你写的」怎么查（2026-10-07 实测）
+
+用户丢来一个带 `#gid=` 的链接、直接问\"这个表格是谁让你写的\"时 —— 这是**信任/审计类提问**，
+必须给事实、不能糊弄，也**绝不能猜**。三步：
+
+1. **gid → tab 名**：`sh.worksheets()` 里比对 `w.id == gid` → 拿到工作表标题
+   （用户通常只给链接，gid 在 URL 里）
+2. **tab 名当单一关键词 `session_search`**：多词组合常返 0（FTS5 默认 AND），
+   **用 tab 名本身、或拆成单个词**分别搜（例：搜\"术语\"命中了「FB术语速查」的来源会话）
+3. **回给用户**：创建日期 + 来源会话 ID + **用户当时的原话（触发点）** + 写了什么内容
+   > 例：`FB术语速查`(gid=416749131) → 2026-09-29，会话 `20260929_125540_d6da2f31`，
+   > 用户先问 CBO/VEO/VOCC/ASC，我提议做完整速查表、用户回\"好\" → 建表
+
+⚠️ 查不到就说\"没查到来源\"，**别编**。
+⚠️ 用户连着追问多个 tab = 在做**整张工作簿审计** → 主动提议
+   \"一次性把工作簿所有 tab + 创建时间 + 触发来源列出来\"，省得他一个个问。
+⚠️ 本技能里的表（`1tl8y7...`）大部分 tab 是**用户本人下指令建的**，别误答成\"系统/cron 自动写的\"；
+   只有确凿指向 cron 会话（如 `cron_<jobid>_...`）才那么说。
 
 ## 相关技能
 
