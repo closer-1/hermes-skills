@@ -12,7 +12,7 @@
 
 用法：
     python3 flow_analyze.py /tmp/dbg.pcap              # 全部连接
-    python3 flow_analyze.py /tmp/dbg.pcap 116.5.61.193 # 只看某个源 IP
+    python3 flow_analyze.py /tmp/dbg.pcap 203.0.113.45 # 只看某个源 IP
 """
 import sys
 import struct

@@ -1,115 +1,61 @@
 # Hermes Skills
 
-自助/自动化技能合集，用于 **Instagram Reels 监控、Facebook 广告投放、高客单私域运营、VPS 运维**等工作场景。
+自建/自动化技能合集 —— 覆盖 **Instagram Reels 监控、Facebook 广告投放、高客单私域运营、ThinkPHP 投放站运维、VPS 节点部署** 等工作场景。
 
-> 由 Hermes Agent 技能系统导出备份 · 当前共 **59 个技能** · 最后更新 2026-09-05
+> 由 Hermes Agent 技能系统导出 · 当前共 **113 个自建技能** · 最后同步 2026-12-11
 
-## 📂 目录结构
+## 📋 更新日志（Changelog）
 
-```
-  ai/              # 1 skills
-    persona-imitation-analysis/
-  creative/              # 1 skills
-    creative-ideation/    (+1 refs/scripts)
-  data-science/              # 1 skills
-    jupyter-live-kernel/
-  devops/              # 5 skills
-    airport-subscription-node-switcher/
-    telegram-gateway-auto-daemon/    (+1 refs/scripts)
-    webhook-subscriptions/
-    xray-installation-alibaba-cloud/
-    xray-node-pool-manager/
-  facebook-advertising/              # 7 skills
-    facebook-ad-whatsapp-funnel-adops/
-    facebook-ads-export-to-google-sheets/
-    facebook-offline-conversion-sheet-write/
-    high-ticket-ip-lead-gen-douyin/    (+2 refs/scripts)
-    high-ticket-whatsapp-conversion-analysis/
-    instagram-multi-account-ban-analysis/
-    instagram-organic-reach-drop-diagnosis/
-  gateway/              # 2 skills
-    gateway-proxy-dns/
-    telegram-gateway-troubleshooting/
-  github/              # 5 skills
-    github-auth/    (+1 refs/scripts)
-    github-code-review/    (+1 refs/scripts)
-    github-issues/    (+2 refs/scripts)
-    github-pr-workflow/    (+4 refs/scripts)
-    github-repo-management/    (+1 refs/scripts)
-  luxury-goods/              # 3 skills
-    bespoke-luxury-whatsapp-advisor/
-    hermes-bag-expertise-learning/
-    hermes-bag-price-check/    (+4 refs/scripts)
-  note-taking/              # 1 skills
-    obsidian/
-  productivity/              # 6 skills
-    google-workspace/    (+4 refs/scripts)
-    nano-pdf/
-    ocr-and-documents/    (+3 refs/scripts)
-    pdf-troubleshooting-and-analysis/
-    public-google-sheets-access/
-    resume-overhaul-for-ad-operators/
-  research/              # 5 skills
-    cloudflare-protected-forum-access/
-    deep-investigation-fictional-concept/
-    information-sourcing-transparency/
-    meta-product-updates-research/
-    search-engine-bypass-methodology/
-  social-media/              # 16 skills
-    douyin-blogger-content-extraction/    (+1 refs/scripts)
-    facebook-ad-whatsapp-funnel-analysis/    (+1 refs/scripts)
-    facebook-advertising-handbook/
-    instagram-auto-report/
-    instagram-auto-report-automation/
-    instagram-competitor-profile-analysis/
-    instagram-content-extraction-workflow/
-    instagram-content-performance-benchmarking/
-    instagram-cookie-injection-workflow/
-    instagram-reel-monitoring-2026/
-    instagram-reel-transcription-workflow/    (+2 refs/scripts)
-    instagram-reel-views-extractor/    (+2 refs/scripts)
-    instagram-reels-stage-analysis/
-    instagram-report-account-workflow/
-    instagram-report-workflow/
-    meta-ad-review-regional-differences/
-  software-development/              # 6 skills
-    chinese-php-website-analysis-from-zip/
-    install-microsoft-edge-on-alibaba-cloud-linux/
-    python-version-compatibility-troubleshooting/
-    simple-flask-webui-for-data-query/
-    systematic-debugging/
-    troubleshoot-zip-file-extraction/
+### 2026-12-11
+| 变更 | 技能 | 说明 |
+|---|---|---|
+| 🔒 安全 | 全部 16 个含敏感信息的技能 | 转 Public 前脱敏：真实公网 IP / 生产域名 / TG chat_id / 订阅密钥 全部改为占位符或从 `.env` 读取 |
+| ✨ 新增脚本 | `devops/xray-installation-alibaba-cloud` | 补齐 5 个执行脚本：`deploy_3xui_node.sh`(一键部署·幂等) / `create_reality_inbounds.py`(面板API建Reality) / `reality_variant_test.py`(密钥×shortId×dest 矩阵自测) / `parse_clienthello.py`(pcap ClientHello 解析) / `append_nodes_to_sheet.py`(按表头名写表格防错位) |
+| 📄 文档 | `devops/xray-installation-alibaba-cloud` | 新增「脚本用法表 + 前置条件(glibc≥2.28) + 节点类 skill 分工图」；修正脚本与文档不一致 |
+| 📄 文档 | `devops/hermes-skills-github-backup` | 新增「⚠️ 公开仓库前强制脱敏清单」(四类必删项 / 扫描正则 / 白名单规则 / 匿名复核法)；记录 terminal git BLOCKED 与 execute_code 增量同步法 |
+| 🐛 修复 | `devops/vless-reality-connectivity-diagnosis` | `flow_analyze.py` 示例里的真实客户端 IP 换为文档保留段 |
 
-  scripts/
-    instagram_reel_monitor.py        # IG Reels 播放量日监控（主力，05:00 cron）
-    instagram_sheets_upload.py       # 播放量数据写入 Google Sheets
-    ads_reels_analysis.py            # 广告 与 Reels 交叉分析
-    cron_reel_monitor_prompt.txt     # 监控 cron 任务提示词
-```
+### 2026-12-10
+| 变更 | 技能 | 说明 |
+|---|---|---|
+| ✨ 更新 | `devops/thinkphp6-migrate-to-new-server` | 迁移流程补充 PHP 版本矩阵、Nginx PATH_INFO、多应用 404 等实战坑 |
+| ✨ 更新 | `software-development/static-site-to-editable-cms-clone` | 补充「部署到已有域名前必须先侦察目标机器」章节 |
 
-## 🚀 怎么给另一个 AI 用
+## 📂 技能目录
 
-1. 把这个仓库给 AI 读取
-2. 让 AI 读 `skills/` 目录下的 `.md`（SKILL.md）文件，按步骤执行
-3. 配合 `scripts/` 里的 Python 脚本运行自动化任务
-4. AI 需要具备：**终端执行、API 调用、Google Sheets 写入**能力
+| 分类 | 数量 | 技能 |
+|---|---|---|
+| **ai** | 1 | `persona-imitation-analysis` |
+| **autonomous-ai-agents** | 1 | `lost-session-context-recovery` |
+| **creative** | 2 | `creative-ideation`(r,e,f,e,r,e,n,c,e,s)<br>`product-bundle-flyer-generator`(t,e,m,p,l,a,t,e,s) |
+| **data-science** | 2 | `flattened-paste-table-recovery`<br>`jupyter-live-kernel` |
+| **devops** | 16 | `adopting-existing-3xui-host`<br>`airport-subscription-node-switcher`<br>`bagsite-thinkphp-multitemplate-recon`<br>`file-upload-endpoint-via-reverse-tunnel`(s,c,r,i,p,t,s) (r,e,f,e,r,e,n,c,e,s)<br>`gateway-health-alert-cron`(s,c,r,i,p,t,s)<br>`hermes-gateway-health-diagnosis`<br>`hermes-skills-github-backup`<br>`jump-host-deploy-for-blocked-ip`<br>`saas-admin-internal-api-reverse-engineering`(r,e,f,e,r,e,n,c,e,s)<br>`telegram-gateway-auto-daemon`(s,c,r,i,p,t,s)<br>`thinkphp6-migrate-to-new-server`<br>`vless-reality-connection-diagnosis`(s,c,r,i,p,t,s)<br>`vless-reality-connectivity-diagnosis`(s,c,r,i,p,t,s)<br>`webhook-subscriptions`<br>`xray-installation-alibaba-cloud`(s,c,r,i,p,t,s)<br>`xray-node-pool-manager` |
+| **facebook-advertising** | 13 | `facebook-ad-account-funnel-benchmark-diagnosis`<br>`facebook-ad-whatsapp-funnel-adops`<br>`facebook-ads-export-to-google-sheets`<br>`facebook-offline-conversion-sheet-write`<br>`fb-account-isolation-mindmap`<br>`fb-purchase-event-50-threshold-diagnosis`<br>`freedumx-checkout-funnel-diagnosis`<br>`high-ticket-ip-lead-gen-douyin`(r,e,f,e,r,e,n,c,e,s)<br>`high-ticket-whatsapp-conversion-analysis`<br>`hnw-audience-research-for-ad-targeting`<br>`instagram-multi-account-ban-analysis`<br>`instagram-organic-reach-drop-diagnosis`<br>`saas-checkout-market-param-diagnosis`(r,e,f,e,r,e,n,c,e,s) |
+| **gateway** | 3 | `gateway-proxy-dns`<br>`hermes-gateway-access-control-audit`<br>`telegram-gateway-troubleshooting` |
+| **github** | 5 | `github-auth`(s,c,r,i,p,t,s)<br>`github-code-review`(r,e,f,e,r,e,n,c,e,s)<br>`github-issues`(t,e,m,p,l,a,t,e,s)<br>`github-pr-workflow`(r,e,f,e,r,e,n,c,e,s) (t,e,m,p,l,a,t,e,s)<br>`github-repo-management`(r,e,f,e,r,e,n,c,e,s) |
+| **luxury-goods** | 3 | `bespoke-luxury-whatsapp-advisor`<br>`hermes-bag-expertise-learning`<br>`hermes-bag-price-check`(s,c,r,i,p,t,s) (r,e,f,e,r,e,n,c,e,s) |
+| **media** | 3 | `low-token-video-cutting`(s,c,r,i,p,t,s)<br>`trending-song-chart-to-audition-page`<br>`video-keyframe-vision-analysis`(s,c,r,i,p,t,s) |
+| **note-taking** | 1 | `obsidian` |
+| **productivity** | 10 | `google-sheets-service-account-delivery`<br>`google-workspace`(s,c,r,i,p,t,s) (r,e,f,e,r,e,n,c,e,s)<br>`mark-six-zodiac-wave-tables`<br>`nano-pdf`<br>`ocr-and-documents`(s,c,r,i,p,t,s)<br>`pdf-troubleshooting-and-analysis`<br>`public-google-sheets-access`<br>`resume-overhaul-for-ad-operators`<br>`windows-batch-file-rename-bat`<br>`xlsx-quotation-translate-and-restyle`(s,c,r,i,p,t,s) |
+| **research** | 20 | `ad-operator-offer-evaluation`<br>`cloudflare-protected-forum-access`<br>`cn-company-due-diligence`<br>`competitor-site-batch-audit`<br>`course-landing-checkout-teardown`<br>`deep-investigation-fictional-concept`<br>`fb-ad-library-competitor-teardown`(t,e,m,p,l,a,t,e,s)<br>`google-ads-transparency-domain-check`<br>`info-product-fb-monetization-teardown`<br>`information-sourcing-transparency`<br>`jp-ecig-regulatory-fact-verification`<br>`jp-vape-price-cost-margin-teardown`<br>`js-rendered-page-dom-dump-extraction`(r,e,f,e,r,e,n,c,e,s)<br>`meta-product-updates-research`<br>`own-site-market-readiness-audit`<br>`product-image-text-extraction`<br>`search-engine-bypass-methodology`(s,c,r,i,p,t,s)<br>`skool-community-competitor-recon`<br>`static-landing-page-zip-triage`<br>`youtube-competitor-channel-recon` |
+| **social-media** | 23 | `bgm-style-matching-audio-analysis`<br>`douyin-blogger-content-extraction`(s,c,r,i,p,t,s)<br>`facebook-ad-whatsapp-funnel-analysis`(s,c,r,i,p,t,s)<br>`facebook-advertising-handbook`<br>`ig-reels-caption-hashtag`<br>`ig-trending-bgm-audition-page`<br>`instagram-auto-report`<br>`instagram-auto-report-automation`<br>`instagram-competitor-profile-analysis`<br>`instagram-content-extraction-workflow`<br>`instagram-content-performance-benchmarking`<br>`instagram-cookie-injection-workflow`<br>`instagram-reel-monitoring-2026`(s,c,r,i,p,t,s)<br>`instagram-reel-transcription-workflow`(r,e,f,e,r,e,n,c,e,s) (t,e,m,p,l,a,t,e,s)<br>`instagram-reel-views-extractor`(r,e,f,e,r,e,n,c,e,s) (t,e,m,p,l,a,t,e,s)<br>`instagram-reel-viral-hook-teardown`<br>`instagram-reels-stage-analysis`<br>`instagram-report-account-workflow`<br>`instagram-report-workflow`<br>`jp-vape-ecig-ad-compliance-teardown`(r,e,f,e,r,e,n,c,e,s)<br>`long-video-to-shorts-series`(s,c,r,i,p,t,s) (t,e,m,p,l,a,t,e,s)<br>`meta-ad-review-regional-differences`<br>`raw-ad-clip-teardown-to-caption-sheet` |
+| **software-development** | 10 | `adversarial-security-audit`<br>`chinese-php-website-analysis-from-zip`<br>`install-microsoft-edge-on-alibaba-cloud-linux`<br>`php-vendor-codebase-whitebox-audit`<br>`python-version-compatibility-troubleshooting`<br>`simple-flask-webui-for-data-query`<br>`static-site-to-editable-cms-clone`<br>`systematic-debugging`<br>`thinkphp-template-block-mapping-audit`<br>`troubleshoot-zip-file-extraction` |
 
-## 🔧 核心脚本
+## 🔐 脱敏约定
 
-| 脚本 | 用途 |
-|------|------|
-| `scripts/instagram_reel_monitor.py` | 主力：每天 cron 05:00 拉 6 个 IG 号 Reels 播放量→写 Sheets→标记涨幅 |
-| `scripts/instagram_sheets_upload.py` | 播放量数据上传 Google Sheets |
-| `scripts/ads_reels_analysis.py` | 广告投放 与 Reels 表现交叉分析 |
+- 本仓库**不含**任何真实生产 IP、域名、后台路径、账号密码、Token、TG chat_id。
+- 脚本一律从 **环境变量 / `.env`** 读取敏感值（`TELEGRAM_CHAT_ID`、`SUBS_URL`、`SSH_HOST_OVERRIDE` 等）。
+- 文中出现的 `1.2.3.4`、`203.0.113.45`、`198.51.100.0/24` 等均为**文档保留地址**，不是真实资产。
+- 新版 `Chrome/126.0.0.0` 这类 UA 版本号会被 IP 正则误伤，已加白名单排除。
 
-**前置依赖**：有效 Instagram cookies(sessionid)、Xray 代理(HTTP 127.0.0.1:10809)、Google Service Account 密钥。
+## 🧭 常用入口
 
-## 🆕 2026-09-05 本次更新
-
-- 新增 25 个自研技能，Skill 总数 34 → **59**
-  - **IG 自动举报**：`instagram-auto-report` / `auto-report-automation` / `report-account-workflow` / `report-workflow`
-  - **内容抓取**：`douyin-blogger-content-extraction`、`instagram-content-*`
-  - **获客/调研**：high-ticket(fb-offline / douyin / handbook)、search-engine-bypass、meta-product-updates
-  - **运维**：airport-subscription-node-switcher、telegram-gateway-auto-daemon、edge 安装等
-- 更新 `instagram-reel-monitoring-2026` 的 **cookie 校验法**（mobile API 实测，非桌面UA）等经验
-- README 补全真实完整目录结构
+| 场景 | 技能 |
+|---|---|
+| 开一台新 VPS 节点 | `devops/xray-installation-alibaba-cloud`（含一键脚本）|
+| 目标机 IP 进不去 | `devops/jump-host-deploy-for-blocked-ip` |
+| 接手别人装好的 3x-ui | `devops/adopting-existing-3xui-host` |
+| Reality 连不上排障 | `devops/vless-reality-connection-diagnosis` |
+| 同步/备份本仓库 | `devops/hermes-skills-github-backup` |
+| IG Reels 播放监控 | `social-media/instagram-reel-monitoring-2026` |
+| FB 广告排查 | `facebook-advertising/facebook-ad-account-funnel-benchmark-diagnosis` |
